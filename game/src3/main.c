@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include "../src/engine/endian.h"
+#include "async.h"
 
 #define DEFAULT_WIDTH 800
 #define DEFAULT_HEIGHT 640
@@ -38,12 +39,45 @@ static void show_error(const char *title, const char *message)
 }
 #endif
 
+#define LOG(s) logs(__FILE__, __LINE__, (s))
+
+static void logs(const char *file, unsigned line, const char *str)
+{
+	fprintf(stderr, "%s:%u: %s\n", file, line, str);
+}
+
 struct CachedText {
 	SDL_Color col;
+	float w, h;
 	SDL_Texture *tex;
 } txt_setup;
 
-static void CachedTextFree(struct CachedText *txt)
+SDL_Renderer *gfx = NULL;
+
+static bool CachedText_LoadWrapped(struct CachedText *txt, TTF_Font *fnt, const char *s, SDL_Color col, int width)
+{
+	bool good = false;
+	SDL_Surface *surf = TTF_RenderText_Blended_Wrapped(fnt, s, 0, col, width);
+	if (!surf)
+		return false;
+
+	SDL_Texture *tex = SDL_CreateTextureFromSurface(gfx, surf);
+	if (!tex)
+		goto free_surf;
+
+	if (txt->tex)
+		SDL_DestroyTexture(txt);
+
+	txt->tex = tex;
+	SDL_GetTextureSize(tex, &txt->w, &txt->h);
+
+	good = true;
+free_surf:
+	SDL_DestroySurface(surf);
+	return good;
+}
+
+static void CachedText_Free(struct CachedText *txt)
 {
 	if (txt->tex)
 		SDL_DestroyTexture(txt->tex);
@@ -67,6 +101,13 @@ static void display(SDL_Renderer *gfx)
 	}
 
 	SDL_RenderPresent(gfx);
+}
+
+static void toggle_fullscreen(SDL_Window *win, SDL_Renderer *gfx)
+{
+	Uint64 v = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN;
+	SDL_SetWindowFullscreen(win, v == 0);
+	display(gfx);
 }
 
 // begin win32 pe crap
@@ -231,35 +272,41 @@ static void parse_pe(LPVOID data, SIZE_T size)
 	}
 }
 
-static void parse_setup(void)
+static void *parse_setup(void *arg)
 {
+	(void)arg;
 #if _WIN32
 	LARGE_INTEGER file_size;
 	HANDLE file = CreateFile("MSAoE.exe", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 
 	if (file == INVALID_HANDLE_VALUE) {
 		// ignore, maybe try another file
-		return;
+		LOG("MSAoE.exe not found");
+		return NULL;
 	}
 
 	if (!GetFileSizeEx(file, &file_size)) {
 		// TODO print error
+		LOG("Cannot determine filesize for MSAoE.exe");
 		goto free_handle;
 	}
 
 	if (file_size.QuadPart == 0) {
 		// file is empty
+		LOG("MSAoE.exe should be readable and not empty");
 		goto free_handle;
 	}
 
 	HANDLE mapping = CreateFileMapping(file, NULL, PAGE_READONLY, 0, 0, NULL);
 	if (!mapping) {
 		// cannot map file, too big? OOM?
+		LOG("Cannot open file mapping for MSAoE.exe");
 		goto free_handle;
 	}
 
 	LPVOID data = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, file_size.QuadPart);
 	if (!data) {
+		LOG("Unable to map MSAoE.exe to memory");
 		goto free_mapping;
 	}
 
@@ -272,12 +319,11 @@ free_mapping:
 free_handle:
 	CloseHandle(file);
 #endif
+	return NULL;
 }
 
 int main(int argc, char **argv)
 {
-	parse_setup();
-
 	if (!SDL_Init(SDL_INIT_VIDEO)) {
 		show_error("SDL_Init failed", SDL_GetError());
 		return 1;
@@ -285,17 +331,18 @@ int main(int argc, char **argv)
 
 	int ret = 1;
 	SDL_Window *win = SDL_CreateWindow("Open Age of Empires Remake SDL3", SETUP_WIDTH, SETUP_HEIGHT, 0);
-	SDL_Renderer *gfx = NULL;
 	
 	if (!win) {
 		show_error("SDL_CreateWindow failed", SDL_GetError());
 		goto fail;
 	}
 
+#if 0
 	unsigned count = SDL_GetNumRenderDrivers();
 	for (unsigned i = 0; i < count; ++i) {
 		printf("driver %u: %s\n", i, SDL_GetRenderDriver(i));
 	}
+#endif
 
 	gfx = SDL_CreateRenderer(win, "software");
 	if (!gfx) {
@@ -320,25 +367,14 @@ int main(int argc, char **argv)
 		goto fail;
 	}
 
-	SDL_Surface *surf = TTF_RenderText_Blended_Wrapped(fnt, "Setup is initializing. This may take a few minutes", 0, (SDL_Color) { 0, 0, 0, SDL_ALPHA_OPAQUE }, SETUP_WIDTH - 68);
-	if (!surf) {
+	if (!CachedText_LoadWrapped(&txt_setup, fnt, "Setup is initializing. This may take a few minutes", (SDL_Color) { 0, 0, 0, SDL_ALPHA_OPAQUE }, SETUP_WIDTH - 68)) {
 		show_error("Cannot render text", SDL_GetError());
 		goto fail;
 	}
 
-	txt_setup.tex = SDL_CreateTextureFromSurface(gfx, surf);
-
-	float w, h;
-	SDL_GetTextureSize(txt_setup.tex, &w, &h);
-
-	if (!txt_setup.tex)
-		show_error("Cannot create texture", SDL_GetError());
-
-	SDL_DestroySurface(surf);
-
-	TTF_CloseFont(fnt);
-
 	display(gfx);
+
+	struct async_task *t = async_start(parse_setup, NULL);
 
 	for (int running = 1; running;) {
 		SDL_Event event;
@@ -349,11 +385,8 @@ int main(int argc, char **argv)
 			running = 0;
 			break;
 		case SDL_EVENT_KEY_UP:
-			if (event.key.scancode == SDL_SCANCODE_F11) {
-				Uint64 v = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN;
-				SDL_SetWindowFullscreen(win, v == 0);
-				display(gfx);
-			}
+			if (event.key.scancode == SDL_SCANCODE_F11)
+				toggle_fullscreen(win, gfx);
 			break;
 		}
 	}
@@ -361,8 +394,9 @@ int main(int argc, char **argv)
 	ret = 0;
 
 fail_ttf:
-	CachedTextFree(&txt_setup);
+	CachedText_Free(&txt_setup);
 
+	TTF_CloseFont(fnt);
 	TTF_Quit();
 fail:
 	if (gfx)

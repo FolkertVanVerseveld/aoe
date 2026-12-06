@@ -50,7 +50,7 @@ endif()
 find_package(OpenGL REQUIRED)
 
 find_package(SDL3 REQUIRED)
-find_package(SDL3_TTF REQUIRED SDL3_ttf)
+find_package(SDL3_ttf CONFIG REQUIRED)
 
 if (BUILD_PROFILER)
 add_subdirectory(tracy)
