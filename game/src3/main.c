@@ -21,6 +21,13 @@ enum MenuState {
 	kMenu_setup_start // 1
 } menu_state;
 
+struct MenuInfo {
+	int width, height;
+} menu_infos[] = {
+	{SETUP_WIDTH, SETUP_HEIGHT},
+	{SETUP_MENU_WIDTH, SETUP_MENU_HEIGHT}
+};
+
 #if _WIN32
 #include <Windows.h>
 
@@ -272,9 +279,13 @@ static void parse_pe(LPVOID data, SIZE_T size)
 	}
 }
 
+Uint32 custom_event;
+
 static void *parse_setup(void *arg)
 {
 	(void)arg;
+	int code = 1;
+
 #if _WIN32
 	LARGE_INTEGER file_size;
 	HANDLE file = CreateFile("MSAoE.exe", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -314,11 +325,18 @@ static void *parse_setup(void *arg)
 
 	UnmapViewOfFile(data);
 
+	code = 0;
 free_mapping:
 	CloseHandle(mapping);
 free_handle:
 	CloseHandle(file);
 #endif
+
+	SDL_Event ev = { 0 };
+	ev.type = custom_event;
+	ev.user.code = code;
+	SDL_PushEvent(&ev);
+
 	return NULL;
 }
 
@@ -374,6 +392,7 @@ int main(int argc, char **argv)
 
 	display(gfx);
 
+	custom_event = SDL_RegisterEvents(1);
 	struct async_task *t = async_start(parse_setup, NULL);
 
 	for (int running = 1; running;) {
@@ -387,6 +406,25 @@ int main(int argc, char **argv)
 		case SDL_EVENT_KEY_UP:
 			if (event.key.scancode == SDL_SCANCODE_F11)
 				toggle_fullscreen(win, gfx);
+			break;
+		default:
+			if (event.type == custom_event) {
+				printf("custom event: user code: %d\n", event.user.code);
+				if (event.user.code == 0) {
+					const struct MenuInfo *mi_prev = &menu_infos[menu_state];
+					menu_state = kMenu_setup_start;
+					const struct MenuInfo *mi = &menu_infos[menu_state];
+					int x, y;
+					if (!SDL_GetWindowPosition(win, &x, &y))
+						x = y = 0;
+
+					int dw = mi->width - mi_prev->width, dh = mi->height - mi_prev->height;
+
+					SDL_SetWindowSize(win, mi->width, mi->height);
+					SDL_SetWindowPosition(win, x - dw / 2, y - dh / 2);
+					display(gfx);
+				}
+			}
 			break;
 		}
 	}
