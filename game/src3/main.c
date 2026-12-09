@@ -21,11 +21,14 @@ enum MenuState {
 	kMenu_setup_start // 1
 } menu_state;
 
+int setup_menu_event_process(SDL_Event);
+
 struct MenuInfo {
 	int width, height;
+	int (*event_process)(SDL_Event);
 } menu_infos[] = {
 	{SETUP_WIDTH, SETUP_HEIGHT},
-	{SETUP_MENU_WIDTH, SETUP_MENU_HEIGHT}
+	{SETUP_MENU_WIDTH, SETUP_MENU_HEIGHT, setup_menu_event_process}
 };
 
 #if _WIN32
@@ -340,6 +343,36 @@ free_handle:
 	return NULL;
 }
 
+static int setup_menu_event_process(SDL_Event event)
+{
+	switch (event.type) {
+	case SDL_EVENT_MOUSE_BUTTON_DOWN:
+		printf("mb down (%.2f, %.2f): idx %u\n", event.button.x, event.button.y, event.button.button);
+		break;
+	}
+	return 1;
+}
+
+static void handle_custom_event(SDL_Window *win, SDL_Renderer *gfx, Sint32 code)
+{
+	printf("custom event: user code: %d\n", code);
+	if (code != 0)
+		return;
+
+	const struct MenuInfo *mi_prev = &menu_infos[menu_state];
+	menu_state = kMenu_setup_start;
+	const struct MenuInfo *mi = &menu_infos[menu_state];
+	int x, y;
+	if (!SDL_GetWindowPosition(win, &x, &y))
+		x = y = 0;
+
+	int dw = mi->width - mi_prev->width, dh = mi->height - mi_prev->height;
+
+	SDL_SetWindowSize(win, mi->width, mi->height);
+	SDL_SetWindowPosition(win, x - dw / 2, y - dh / 2);
+	display(gfx);
+}
+
 int main(int argc, char **argv)
 {
 	if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -406,24 +439,15 @@ int main(int argc, char **argv)
 		case SDL_EVENT_KEY_UP:
 			if (event.key.scancode == SDL_SCANCODE_F11)
 				toggle_fullscreen(win, gfx);
+			// TODO else case: try menuinfo.event_process
 			break;
 		default:
 			if (event.type == custom_event) {
-				printf("custom event: user code: %d\n", event.user.code);
-				if (event.user.code == 0) {
-					const struct MenuInfo *mi_prev = &menu_infos[menu_state];
-					menu_state = kMenu_setup_start;
-					const struct MenuInfo *mi = &menu_infos[menu_state];
-					int x, y;
-					if (!SDL_GetWindowPosition(win, &x, &y))
-						x = y = 0;
-
-					int dw = mi->width - mi_prev->width, dh = mi->height - mi_prev->height;
-
-					SDL_SetWindowSize(win, mi->width, mi->height);
-					SDL_SetWindowPosition(win, x - dw / 2, y - dh / 2);
-					display(gfx);
-				}
+				handle_custom_event(win, gfx, event.user.code);
+			} else {
+				const struct MenuInfo *mi = &menu_infos[menu_state];
+				if (mi->event_process)
+					running = mi->event_process(event);
 			}
 			break;
 		}
