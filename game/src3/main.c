@@ -353,23 +353,32 @@ static int setup_menu_event_process(SDL_Event event)
 	return 1;
 }
 
+static void SDL_ResizeWindow(SDL_Window *win, int w, int h)
+{
+	int x, y, wp, hp; // width prev, height prev
+
+	if (!SDL_GetWindowSize(win, &wp, &hp))
+		return;
+
+	if (!SDL_GetWindowPosition(win, &x, &y))
+		x = y = 0;
+
+	int dw = w - wp, dh = h - hp;
+
+	SDL_SetWindowSize(win, w, h);
+	SDL_SetWindowPosition(win, x - dw / 2, y - dh / 2);
+}
+
 static void handle_custom_event(SDL_Window *win, SDL_Renderer *gfx, Sint32 code)
 {
 	printf("custom event: user code: %d\n", code);
 	if (code != 0)
 		return;
 
-	const struct MenuInfo *mi_prev = &menu_infos[menu_state];
 	menu_state = kMenu_setup_start;
 	const struct MenuInfo *mi = &menu_infos[menu_state];
-	int x, y;
-	if (!SDL_GetWindowPosition(win, &x, &y))
-		x = y = 0;
 
-	int dw = mi->width - mi_prev->width, dh = mi->height - mi_prev->height;
-
-	SDL_SetWindowSize(win, mi->width, mi->height);
-	SDL_SetWindowPosition(win, x - dw / 2, y - dh / 2);
+	SDL_ResizeWindow(win, mi->width, mi->height);
 	display(gfx);
 }
 
