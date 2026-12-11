@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "../src/engine/endian.h"
+#include "os.h"
 
 #define DEFAULT_WIDTH 800
 #define DEFAULT_HEIGHT 640
@@ -36,24 +37,6 @@ struct MenuInfo {
 	{SETUP_WIDTH, SETUP_HEIGHT},
 	{SETUP_MENU_WIDTH, SETUP_MENU_HEIGHT, 0, setup_menu_event_process}
 };
-
-#if _WIN32
-#include <Windows.h>
-
-static void show_error(const char *title, const char *message)
-{
-	fprintf(stderr, "%s: %s\n", title, message);
-	MessageBox(NULL, message, title, MB_ICONERROR | MB_OK);
-}
-#else
-#include <SDL3/SDL_messagebox.h>
-
-static void show_error(const char *title, const char *message)
-{
-	fprintf(stderr, "%s: %s\n", title, message);
-	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, message, NULL);
-}
-#endif
 
 #define LOG(s) logs(__FILE__, __LINE__, (s))
 #define LC_LOG(s) LOG(lc_str(s))
@@ -611,6 +594,105 @@ free_surf:
 	return good;
 }
 
+#define DBG_BUFSZ 128
+
+char dbgtxt_buf[DBG_BUFSZ];
+
+static bool RenderDebugTextWrapped(SDL_Renderer *renderer, float x, float y, const char *text, int wrap_width)
+{
+	int glyph_size = SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE;
+	int columns = wrap_width / glyph_size;
+
+	char *line = dbgtxt_buf;
+	if (columns >= DBG_BUFSZ)
+		columns = DBG_BUFSZ - 1;
+
+	while (*text) {
+		size_t length = 0, last_space = 0;
+
+		while (length < columns && text[length] && text[length] != '\n') {
+			if (text[length] == ' ')
+				last_space = length;
+			++length;
+		}
+
+		bool wrapped = length == columns && text[length] != '\0' && text[length] != '\n';
+
+		/* Break at the last space if the next word would cross the edge.
+		   Split words that are too long to fit on a line by themselves. */
+		if (wrapped && text[length] != ' ' && last_space > 0) {
+			length = last_space;
+		}
+
+		if (length > 0) {
+			memcpy(line, text, length);
+			line[length] = '\0';
+
+			if (!SDL_RenderDebugText(renderer, x, y, line)) {
+				return false;
+			}
+		}
+
+		text += length;
+		if (wrapped) {
+			while (*text == ' ')
+				++text;
+		}
+		if (*text == '\n')
+			++text;
+
+		y += glyph_size;
+	}
+
+	return true;
+}
+
+#include <commdlg.h>
+
+static void WaitForUserToChooseFont(void)
+{
+	// TODO stub
+
+	SDL_SetRenderDrawColor(gfx, 255, 255, 255, SDL_ALPHA_OPAQUE);
+	SDL_RenderClear(gfx);
+
+	SDL_SetRenderDrawColor(gfx, 0, 0, 0, SDL_ALPHA_OPAQUE);
+	RenderDebugTextWrapped(gfx, 16, 16, "No user fonts found.\nClick anywhere to select one manually", SETUP_WIDTH - 32);
+
+	SDL_RenderPresent(gfx);
+
+	for (int running = 1; running;) {
+		SDL_Event event;
+		SDL_WaitEvent(&event);
+
+		switch (event.type) {
+			case SDL_EVENT_QUIT:
+				running = 0;
+				break;
+			case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+				// TODO check if unicode or ascii i.e. GetOpenFileName(A/W) makes more sense
+				// TODO is 4096 enough?? do we want to allow longer paths?
+				char path[4096];
+
+				OPENFILENAMEW dlg = { 0 };
+				dlg.lStructSize = sizeof(dlg);
+				dlg.hwndOwner = NULL;
+				dlg.lpstrFilter = L"Font files (*.fon;*.ttf)\0*.fon;*.ttf\0";
+				dlg.nMaxFile = sizeof(path);
+				dlg.lpstrTitle = L"Choose a font";
+				dlg.lpstrInitialDir = L"C:\\Windows\\Fonts";
+				dlg.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+				if (!GetOpenFileNameW(&dlg)) {
+					DWORD error = CommDlgExtendedError();
+					fprintf(stderr, "failed to get font file: code %u\n", error);
+				}
+				break;
+			}
+		}
+	}
+}
+
 enum fnt_type {
 	kFT_ui_small,
 	//kFT_ui_big,
@@ -729,22 +811,16 @@ int main(int argc, char **argv)
 		goto fail;
 	}
 
-	if (!probe_fonts(1, kFT_ui_small, 10.0, "C:\\Windows\\Fonts\\SSERIFE.FON")) {
+	if (!probe_fonts(1, kFT_ui_small, 10.0, "C:\\Windows\\Fonts\\SSEfRIFE.FON")) {
 		show_error("TTF_OpenFont failed", SDL_GetError());
-		goto fail;
+		WaitForUserToChooseFont();
+		goto fail_probe;
 	}
 
-#if 0
-	if (!CachedText_LoadWrapped(&txt_setup, fc.fnt_ui_small, "Setup is initializing. This may take a few minutes", (SDL_Color) { 0, 0, 0, SDL_ALPHA_OPAQUE }, SETUP_WIDTH - 68)) {
-		show_error("Cannot render text", SDL_GetError());
-		goto fail;
-	}
-#else
 	if (!CachedText_Reload(&txt_setup, kFT_ui_small, lc_str("Starting setup"), COL_BLACK, SETUP_WIDTH - 68)) {
 		show_error("Cannot render text", SDL_GetError());
-		goto fail;
+		goto fail_probe;
 	}
-#endif
 
 	display(gfx);
 
@@ -776,6 +852,7 @@ fail_ttf:
 	CachedText_free(&txt_setup);
 
 	FntCache_free(&fc);
+fail_probe:
 	TTF_Quit();
 fail:
 	if (gfx)
