@@ -61,42 +61,17 @@ static void logs(const char *file, unsigned line, const char *str)
 	fprintf(stderr, "%s:%u: %s\n", file, line, str);
 }
 
-struct CachedText {
-	SDL_Color col;
-	float w, h;
-	SDL_Texture *tex;
-} txt_setup;
-
 SDL_Renderer *gfx = NULL;
 
-static bool CachedText_LoadWrapped(struct CachedText *txt, TTF_Font *fnt, const char *s, SDL_Color col, int width)
-{
-	bool good = false;
-	SDL_Surface *surf = TTF_RenderText_Blended_Wrapped(fnt, s, 0, col, width);
-	if (!surf)
-		return false;
+struct cached_text {
+	const char *str;
+	SDL_Color col;
+	float w, h;
+	int wrap_width;
+	SDL_Texture *tex;
+};
 
-	SDL_Texture *tex = SDL_CreateTextureFromSurface(gfx, surf);
-	if (!tex)
-		goto free_surf;
-
-	if (txt->tex)
-		SDL_DestroyTexture(txt);
-
-	txt->tex = tex;
-	SDL_GetTextureSize(tex, &txt->w, &txt->h);
-
-	good = true;
-free_surf:
-	SDL_DestroySurface(surf);
-	return good;
-}
-
-static void CachedText_Free(struct CachedText *txt)
-{
-	if (txt->tex)
-		SDL_DestroyTexture(txt->tex);
-}
+struct cached_text txt_setup;
 
 static void display(SDL_Renderer *gfx)
 {
@@ -563,11 +538,14 @@ fail:
 }
 
 struct fnt_cache {
-	TTF_Font *fonts;
+	TTF_Font *fnt_ui_small;
+	// TODO add more fonts
+
+	struct cached_text *texts;
 	unsigned count, cap;
 };
 
-#define FC_INIT {NULL, 0, 0}
+#define FC_INIT {NULL}
 
 typedef struct fnt_cache FntCache;
 
@@ -575,13 +553,60 @@ FntCache fc = FC_INIT;
 
 static void FntCache_free(FntCache *fc)
 {
-	if (fc->cap)
-		free(fc->fonts);
+	if (fc->fnt_ui_small)
+		TTF_CloseFont(fc->fnt_ui_small);
+}
+
+#define COL_BLACK (SDL_Color){ 0, 0, 0, SDL_ALPHA_OPAQUE }
+
+static void CachedText_init(struct cached_text *txt)
+{
+	txt->str = NULL;
+	txt->col = COL_BLACK;
+	txt->w = 0;
+	txt->h = 0;
+	txt->wrap_width = 0;
+	txt->tex = NULL;
+}
+
+static void CachedText_free(struct cached_text *txt)
+{
+	if (txt->tex)
+		SDL_DestroyTexture(txt->tex);
+}
+
+//CachedText_LoadWrapped(&txt, kFnt.., "Setup is initializing.", BLACK, SETUP_WIDTH - 68))
+static bool CachedText_Reload(struct cached_text *txt, unsigned fnt_type, const char *s, SDL_Color col, int wrap_width)
+{
+	bool good = false;
+	TTF_Font *fnt = fc.fnt_ui_small;
+	(void)fnt_type; // TODO use fnt_type to determine fnt
+
+	SDL_Surface *surf = TTF_RenderText_Blended_Wrapped(fnt, s, 0, col, wrap_width);
+	if (!surf)
+		return false;
+
+	SDL_Texture *tex = SDL_CreateTextureFromSurface(gfx, surf);
+	if (!tex)
+		goto free_surf;
+
+	if (txt->tex)
+		SDL_DestroyTexture(txt->tex);
+
+	txt->tex = tex;
+	SDL_GetTextureSize(tex, &txt->w, &txt->h);
+	txt->wrap_width = wrap_width;
+
+	good = true;
+free_surf:
+	SDL_DestroySurface(surf);
+	return good;
 }
 
 enum fnt_type {
 	kFT_ui_small,
-	kFT_ui_big,
+	//kFT_ui_big,
+	// TODO add other types
 };
 
 static int probe_fonts(unsigned n, ...)
@@ -591,16 +616,26 @@ static int probe_fonts(unsigned n, ...)
 
 	for (unsigned i = 0; i < n; ++i) {
 		unsigned type = va_arg(ap, unsigned);
-		double pt = va_arg(ap, double);
+		float pt = va_arg(ap, double);
 		const char *path = va_arg(ap, char*);
 
 		// TODO load
 		printf("try load type %u @ %.2fpt at \"%s\"\n", type, pt, path);
+
+		TTF_Font *fnt = TTF_OpenFont(path, pt);
+		if (!fnt)
+			continue;
+
+		// TODO also skip if this type is loaded already
+
+		// TODO stub
+		fc.fnt_ui_small = fnt;
+		break;
 	}
 
 	va_end(ap);
 
-	return 0;
+	return fc.fnt_ui_small != NULL;
 }
 
 #define CFG_READ_OK 0
@@ -638,8 +673,8 @@ int main(int argc, char **argv)
 		// TODO add OS specific paths
 	};
 
+	CachedText_init(&txt_setup);
 	probe_legacy_files();
-	probe_fonts(1, kFT_ui_small, 10.0, "C:\\Windows\\Fonts\\SSERIFE.FON");
 
 	printf("legacy flags: 0x%X\n", legacy_flags);
 
@@ -686,16 +721,22 @@ int main(int argc, char **argv)
 		goto fail;
 	}
 
-	TTF_Font *fnt = TTF_OpenFont("C:\\Windows\\Fonts\\SSERIFE.FON", 10.0f);// SSERIFE.FON // segoeui.ttf", 12.0f);
-	if (!fnt) {
+	if (!probe_fonts(1, kFT_ui_small, 10.0, "C:\\Windows\\Fonts\\SSERIFE.FON")) {
 		show_error("TTF_OpenFont failed", SDL_GetError());
 		goto fail;
 	}
 
-	if (!CachedText_LoadWrapped(&txt_setup, fnt, "Setup is initializing. This may take a few minutes", (SDL_Color) { 0, 0, 0, SDL_ALPHA_OPAQUE }, SETUP_WIDTH - 68)) {
+#if 0
+	if (!CachedText_LoadWrapped(&txt_setup, fc.fnt_ui_small, "Setup is initializing. This may take a few minutes", (SDL_Color) { 0, 0, 0, SDL_ALPHA_OPAQUE }, SETUP_WIDTH - 68)) {
 		show_error("Cannot render text", SDL_GetError());
 		goto fail;
 	}
+#else
+	if (!CachedText_Reload(&txt_setup, kFT_ui_small, "Setup is intializing. This may take a few minutes", COL_BLACK, SETUP_WIDTH - 68)) {
+		show_error("Cannot render text", SDL_GetError());
+		goto fail;
+	}
+#endif
 
 	display(gfx);
 
@@ -724,9 +765,9 @@ int main(int argc, char **argv)
 	ret = 0;
 
 fail_ttf:
-	CachedText_Free(&txt_setup);
+	CachedText_free(&txt_setup);
 
-	TTF_CloseFont(fnt);
+	FntCache_free(&fc);
 	TTF_Quit();
 fail:
 	if (gfx)
@@ -735,8 +776,5 @@ fail:
 		SDL_DestroyWindow(win);
 
 	SDL_Quit();
-
-	FntCache_free(&fc);
-
 	return ret;
 }
