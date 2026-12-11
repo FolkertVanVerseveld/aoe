@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <stdarg.h>
+#include <string.h>
+
 #include "../src/engine/endian.h"
 
 #define DEFAULT_WIDTH 800
@@ -268,25 +270,31 @@ Uint32 custom_event;
 
 /* Localisation Context magic */
 struct lc {
-	const char *errors[];
+	const char *texts[];
 };
 
 /** Localised errors grouped by key pair values. If value is NULL, identical to key. */
-static const char *lc_errors[] = {
-	"MSAoE.exe not found", NULL
+static const char *lc_tbl[] = {
+	"MSAoE.exe not found", NULL,
+	"Starting setup", "Setup is initializing. This may take a few minutes",
 };
 
 struct lc lc = {
-	lc_errors
+	lc_tbl
 };
+
+static inline bool streq(const char *s1, const char *s2)
+{
+	return strcmp(s1, s2) == 0;
+}
 
 static const char *lc_str(const char *key)
 {
-	unsigned argc = ARRAY_SIZE(lc_errors);
-	const char *argv = lc_errors;
+	unsigned argc = ARRAY_SIZE(lc_tbl);
+	const char **argv = lc_tbl;
 
 	for (unsigned i = 0; i < argc; i += 2) {
-		if (key == argv[i]) {
+		if (key == argv[i] || streq(key, argv[i])) {
 			const char *val = argv[i + 1];
 			return val ? val : key;
 		}
@@ -732,7 +740,7 @@ int main(int argc, char **argv)
 		goto fail;
 	}
 #else
-	if (!CachedText_Reload(&txt_setup, kFT_ui_small, "Setup is intializing. This may take a few minutes", COL_BLACK, SETUP_WIDTH - 68)) {
+	if (!CachedText_Reload(&txt_setup, kFT_ui_small, lc_str("Starting setup"), COL_BLACK, SETUP_WIDTH - 68)) {
 		show_error("Cannot render text", SDL_GetError());
 		goto fail;
 	}
