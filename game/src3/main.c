@@ -271,6 +271,7 @@ static inline bool streq(const char *s1, const char *s2)
 	return strcmp(s1, s2) == 0;
 }
 
+/** Try to localise string. Returns key if nothing found. */
 static const char *lc_str(const char *key)
 {
 	unsigned argc = ARRAY_SIZE(lc_tbl);
@@ -291,10 +292,11 @@ static const char *lc_str(const char *key)
 
 unsigned legacy_flags = 0;
 
+// TODO remove
 static void probe_legacy_files(void)
 {
 	unsigned type = LF_OEM;
-	HANDLE file = CreateFile("C:\\Program Files (x86)\\Microsoft Games\\Age of Empires\\SETUPENU.DLL", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	HANDLE file = CreateFile("C:\\Program Files (x86)\\Microsoft Games\\Age of Empires\\EULA.RTF", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 
 	if (file == INVALID_HANDLE_VALUE) {
 		type = LF_TRIAL;
@@ -647,52 +649,6 @@ static bool RenderDebugTextWrapped(SDL_Renderer *renderer, float x, float y, con
 	return true;
 }
 
-#include <commdlg.h>
-
-static void WaitForUserToChooseFont(void)
-{
-	// TODO stub
-
-	SDL_SetRenderDrawColor(gfx, 255, 255, 255, SDL_ALPHA_OPAQUE);
-	SDL_RenderClear(gfx);
-
-	SDL_SetRenderDrawColor(gfx, 0, 0, 0, SDL_ALPHA_OPAQUE);
-	RenderDebugTextWrapped(gfx, 16, 16, "No user fonts found.\nClick anywhere to select one manually", SETUP_WIDTH - 32);
-
-	SDL_RenderPresent(gfx);
-
-	for (int running = 1; running;) {
-		SDL_Event event;
-		SDL_WaitEvent(&event);
-
-		switch (event.type) {
-			case SDL_EVENT_QUIT:
-				running = 0;
-				break;
-			case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-				// TODO check if unicode or ascii i.e. GetOpenFileName(A/W) makes more sense
-				// TODO is 4096 enough?? do we want to allow longer paths?
-				char path[4096];
-
-				OPENFILENAMEW dlg = { 0 };
-				dlg.lStructSize = sizeof(dlg);
-				dlg.hwndOwner = NULL;
-				dlg.lpstrFilter = L"Font files (*.fon;*.ttf)\0*.fon;*.ttf\0";
-				dlg.nMaxFile = sizeof(path);
-				dlg.lpstrTitle = L"Choose a font";
-				dlg.lpstrInitialDir = L"C:\\Windows\\Fonts";
-				dlg.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-
-				if (!GetOpenFileNameW(&dlg)) {
-					DWORD error = CommDlgExtendedError();
-					fprintf(stderr, "failed to get font file: code %u\n", error);
-				}
-				break;
-			}
-		}
-	}
-}
-
 enum fnt_type {
 	kFT_ui_small,
 	//kFT_ui_big,
@@ -707,7 +663,7 @@ static int probe_fonts(unsigned n, ...)
 	for (unsigned i = 0; i < n; ++i) {
 		unsigned type = va_arg(ap, unsigned);
 		float pt = va_arg(ap, double);
-		const char *path = va_arg(ap, char*);
+		const char *path = va_arg(ap, char *);
 
 		// TODO load
 		printf("try load type %u @ %.2fpt at \"%s\"\n", type, pt, path);
@@ -726,6 +682,63 @@ static int probe_fonts(unsigned n, ...)
 	va_end(ap);
 
 	return fc.fnt_ui_small != NULL;
+}
+
+#include <commdlg.h>
+
+static bool WaitForUserToChooseFont(void)
+{
+	SDL_SetRenderDrawColor(gfx, 255, 255, 255, SDL_ALPHA_OPAQUE);
+	SDL_RenderClear(gfx);
+
+	const int margin = 16;
+
+	SDL_SetRenderDrawColor(gfx, 0, 0, 0, SDL_ALPHA_OPAQUE);
+	RenderDebugTextWrapped(gfx, margin, margin,
+		"No user fonts found.\nClick anywhere to select one manually", SETUP_WIDTH - 2 * margin);
+
+	SDL_RenderPresent(gfx);
+
+	while (1) {
+		SDL_Event event;
+		SDL_WaitEvent(&event);
+
+		switch (event.type) {
+			case SDL_EVENT_QUIT:
+				return false;
+			case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+				// TODO check if unicode or ascii i.e. GetOpenFileName(A/W) makes more sense
+				// TODO is 4096 enough?? do we want to allow longer paths?
+				char path[4096];
+
+				OPENFILENAMEA dlg = { 0 };
+				dlg.lStructSize = sizeof(dlg);
+				dlg.hwndOwner = NULL;
+
+				dlg.lpstrFilter = "Font files (*.fon;*.ttf)\0*.fon;*.ttf\0";
+				dlg.nFilterIndex = 1;
+
+				path[0] = '\0';
+				dlg.lpstrFile = path;
+				dlg.nMaxFile = sizeof(path);
+
+				dlg.lpstrTitle = "Choose a font";
+				dlg.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+				if (!GetOpenFileNameA(&dlg)) {
+					DWORD error = CommDlgExtendedError();
+					if (error) {
+						fprintf(stderr, "failed to get font file: code 0x%X\n", error);
+						show_error("Invalid font", "Internal error occurred while loading font");
+					}
+				} else if (probe_fonts(1, kFT_ui_small, 10.0, path)) {
+					return true;
+				}
+
+				break;
+			}
+		}
+	}
 }
 
 #define CFG_READ_OK 0
@@ -755,6 +768,86 @@ static int cfg_try_paths(int n, const char **paths)
 	return CFG_READ_NOTHING_FOUND;
 }
 
+static void parse_debug_argv(int argc, char **argv)
+{
+	if (!argv)
+		return;
+
+	for (int i = 1; i < argc; ++i) {
+		if (streq("--drivers", argv[i])) {
+			unsigned count = SDL_GetNumRenderDrivers();
+			for (unsigned i = 0; i < count; ++i) {
+				printf("driver %u: %s\n", i, SDL_GetRenderDriver(i));
+			}
+		}
+	}
+}
+
+struct legacy {
+	HANDLE setupDll;
+	HANDLE demoExe;
+	unsigned flags;
+};
+
+typedef struct legacy Legacy;
+
+Legacy legacy = {
+	INVALID_HANDLE_VALUE,
+	INVALID_HANDLE_VALUE,
+};
+
+static HANDLE open_file_if_not_empty(const char *path)
+{
+	HANDLE file = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+
+	if (file == INVALID_HANDLE_VALUE)
+		return file;
+
+	LARGE_INTEGER file_size;
+
+	if (!GetFileSizeEx(file, &file_size) || file_size.QuadPart == 0) {
+		CloseHandle(file);
+		file = INVALID_HANDLE_VALUE;
+	}
+
+	return file;
+}
+
+static void Legacy_probe_files(Legacy *l)
+{
+	// Only official install will have an EULA
+	HANDLE file = open_file_if_not_empty("C:\\Program Files (x86)\\Microsoft Games\\Age of Empires\\EULA.RTF");
+	if (file != INVALID_HANDLE_VALUE) {
+		l->setupDll = file;
+		l->flags |= LF_OEM;
+	}
+
+	file = open_file_if_not_empty("MSAoE.exe");
+	if (file != INVALID_HANDLE_VALUE) {
+		l->demoExe = file;
+		l->flags |= LF_TRIAL;
+	}
+}
+
+static void close_handles(unsigned n, /* handle0, handle1, */...)
+{
+	va_list ap;
+	va_start(ap, n);
+
+	for (unsigned i = 0; i < n; ++i) {
+		HANDLE h = va_arg(ap, HANDLE);
+		if (h != INVALID_HANDLE_VALUE)
+			CloseHandle(h);
+	}
+
+	va_end(ap);
+}
+
+static void Legacy_free(Legacy *l)
+{
+	close_handles(2, l->demoExe, l->setupDll);
+}
+
 int main(int argc, char **argv)
 {
 	const char *cfg_paths[] = {
@@ -763,10 +856,10 @@ int main(int argc, char **argv)
 		// TODO add OS specific paths
 	};
 
-	CachedText_init(&txt_setup);
-	probe_legacy_files();
+	CachedText_init(&txt_setup); // TODO refactor into font cache
+	Legacy_probe_files(&legacy);
 
-	printf("legacy flags: 0x%X\n", legacy_flags);
+	printf("legacy flags: 0x%X\n", legacy.flags);
 
 	switch (cfg_try_paths(ARRAY_SIZE(cfg_paths), cfg_paths)) {
 	default:
@@ -787,12 +880,7 @@ int main(int argc, char **argv)
 		goto fail;
 	}
 
-#if 0
-	unsigned count = SDL_GetNumRenderDrivers();
-	for (unsigned i = 0; i < count; ++i) {
-		printf("driver %u: %s\n", i, SDL_GetRenderDriver(i));
-	}
-#endif
+	parse_debug_argv(argc, argv);
 
 	gfx = SDL_CreateRenderer(win, "software");
 	if (!gfx) {
@@ -811,10 +899,10 @@ int main(int argc, char **argv)
 		goto fail;
 	}
 
-	if (!probe_fonts(1, kFT_ui_small, 10.0, "C:\\Windows\\Fonts\\SSEfRIFE.FON")) {
+	if (!probe_fonts(1, kFT_ui_small, 10.0, "C:\\Windows\\Fonts\\SSERIFE.FON")) {
 		show_error("TTF_OpenFont failed", SDL_GetError());
-		WaitForUserToChooseFont();
-		goto fail_probe;
+		if (!WaitForUserToChooseFont())
+			goto fail;
 	}
 
 	if (!CachedText_Reload(&txt_setup, kFT_ui_small, lc_str("Starting setup"), COL_BLACK, SETUP_WIDTH - 68)) {
@@ -861,5 +949,7 @@ fail:
 		SDL_DestroyWindow(win);
 
 	SDL_Quit();
+
+	Legacy_free(&legacy);
 	return ret;
 }
