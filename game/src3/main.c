@@ -3,9 +3,10 @@
 #include <SDL3_ttf/SDL_ttf.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdint.h>
+#include <stdarg.h>
 #include "../src/engine/endian.h"
-#include "async.h"
 
 #define DEFAULT_WIDTH 800
 #define DEFAULT_HEIGHT 640
@@ -23,12 +24,15 @@ enum MenuState {
 
 int setup_menu_event_process(SDL_Event);
 
+#define MO_TOGGLE_FULLSCREEN 1 // allow fullscreen mode
+
 struct MenuInfo {
 	int width, height;
+	unsigned options;
 	int (*event_process)(SDL_Event);
 } menu_infos[] = {
 	{SETUP_WIDTH, SETUP_HEIGHT},
-	{SETUP_MENU_WIDTH, SETUP_MENU_HEIGHT, setup_menu_event_process}
+	{SETUP_MENU_WIDTH, SETUP_MENU_HEIGHT, 0, setup_menu_event_process}
 };
 
 #if _WIN32
@@ -50,6 +54,7 @@ static void show_error(const char *title, const char *message)
 #endif
 
 #define LOG(s) logs(__FILE__, __LINE__, (s))
+#define LC_LOG(s) LOG(lc_str(s))
 
 static void logs(const char *file, unsigned line, const char *str)
 {
@@ -284,6 +289,96 @@ static void parse_pe(LPVOID data, SIZE_T size)
 
 Uint32 custom_event;
 
+#define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
+
+/* Localisation Context magic */
+struct lc {
+	const char *errors[];
+};
+
+/** Localised errors grouped by key pair values. If value is NULL, identical to key. */
+static const char *lc_errors[] = {
+	"MSAoE.exe not found", NULL
+};
+
+struct lc lc = {
+	lc_errors
+};
+
+static const char *lc_str(const char *key)
+{
+	unsigned argc = ARRAY_SIZE(lc_errors);
+	const char *argv = lc_errors;
+
+	for (unsigned i = 0; i < argc; i += 2) {
+		if (key == argv[i]) {
+			const char *val = argv[i + 1];
+			return val ? val : key;
+		}
+	}
+
+	return key;
+}
+
+#define LF_OEM   0x01 // official CD-ROM default installation path
+#define LF_TRIAL 0x02 // official Trial demo
+
+unsigned legacy_flags = 0;
+
+static void probe_legacy_files(void)
+{
+	unsigned type = LF_OEM;
+	HANDLE file = CreateFile("C:\\Program Files (x86)\\Microsoft Games\\Age of Empires\\SETUPENU.DLL", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+
+	if (file == INVALID_HANDLE_VALUE) {
+		type = LF_TRIAL;
+		file = CreateFile("MSAoE.exe", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	}
+
+	if (file == INVALID_HANDLE_VALUE) {
+		show_error("Cannot start game", "Cannot find any legitimate installed version of Age of Empires or offline installer");
+		return;
+	}
+
+	legacy_flags |= type;
+
+	LARGE_INTEGER file_size;
+
+	if (!GetFileSizeEx(file, &file_size)) {
+		// TODO use LOG_F
+		LOG("Cannot determine filesize");
+		goto free_handle;
+	}
+
+	if (file_size.QuadPart == 0) {
+		// TODO use LOG_F
+		// file is empty, unreadable or corrupted
+		LOG("Unexpected empty file");
+		goto free_handle;
+	}
+
+	HANDLE mapping = CreateFileMapping(file, NULL, PAGE_READONLY, 0, 0, NULL);
+	if (!mapping) {
+		// TODO use LOG_F
+		LOG("Cannot open file mapping");
+		goto free_handle;
+	}
+
+	LPVOID data = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, file_size.QuadPart);
+	if (!data) {
+		LOG("Unable to map file to memory");
+		goto free_mapping;
+	}
+
+	parse_pe(data, file_size.QuadPart);
+	UnmapViewOfFile(data);
+
+free_mapping:
+	CloseHandle(mapping);
+free_handle:
+	CloseHandle(file);
+}
+
 static void *parse_setup(void *arg)
 {
 	(void)arg;
@@ -369,6 +464,24 @@ static void SDL_ResizeWindow(SDL_Window *win, int w, int h)
 	SDL_SetWindowPosition(win, x - dw / 2, y - dh / 2);
 }
 
+static int event_process_high_prio(SDL_Window *win, SDL_Event event, int *running)
+{
+	const struct MenuInfo *mi = &menu_infos[menu_state];
+
+	switch (event.type) {
+	case SDL_EVENT_QUIT:
+		*running = 0;
+		return 1;
+	case SDL_EVENT_KEY_UP:
+		if (event.key.scancode == SDL_SCANCODE_F11 && (mi->options & MO_TOGGLE_FULLSCREEN))
+			toggle_fullscreen(win, gfx);
+
+		break;
+	}
+
+	return 0; // not processed
+}
+
 static void handle_custom_event(SDL_Window *win, SDL_Renderer *gfx, Sint32 code)
 {
 	printf("custom event: user code: %d\n", code);
@@ -378,12 +491,164 @@ static void handle_custom_event(SDL_Window *win, SDL_Renderer *gfx, Sint32 code)
 	menu_state = kMenu_setup_start;
 	const struct MenuInfo *mi = &menu_infos[menu_state];
 
+	if (!(mi->options & MO_TOGGLE_FULLSCREEN))
+		SDL_SetWindowFullscreen(win, 0);
+
 	SDL_ResizeWindow(win, mi->width, mi->height);
 	display(gfx);
 }
 
+long ftell_to_end(FILE *stream)
+{
+	//int fseek(FILE*, long offset, int origin);
+	//long ftell(FILE*);
+
+	long here = ftell(stream);
+	if (here == -1)
+		return -1;
+
+	fseek(stream, 0, SEEK_END);
+	long end = ftell(stream);
+	if (end == -1)
+		return -1;
+
+	fseek(stream, here, SEEK_SET);
+
+	return end - here;
+}
+
+struct files {
+	unsigned count, cap;
+	FILE **streams;
+};
+
+static void files_init(struct files *f)
+{
+	f->count = f->cap = 0;
+	f->streams = NULL;
+}
+
+static void files_free(struct files *f)
+{
+	for (unsigned i = 0; i < f->count; ++i)
+		fclose(f->streams[i]);
+
+	free(f->streams);
+}
+
+static FILE *files_open(struct files *fs, const char *path, const char *mode)
+{
+	FILE *f = fopen(path, mode);
+	if (!f)
+		return NULL;
+
+	if (fs->count >= fs->cap) {
+		unsigned newcap = fs->cap ? 2u * fs->cap : 4u;
+		if (newcap < fs->cap)
+			goto fail;
+
+		void *ptr = realloc(fs->streams, newcap * sizeof(FILE*));
+		if (!ptr)
+			goto fail;
+
+		fs->streams = ptr;
+		fs->cap = newcap;
+	}
+
+	return fs->streams[fs->count++] = f;
+
+fail:
+	fclose(f);
+	return NULL;
+}
+
+struct fnt_cache {
+	TTF_Font *fonts;
+	unsigned count, cap;
+};
+
+#define FC_INIT {NULL, 0, 0}
+
+typedef struct fnt_cache FntCache;
+
+FntCache fc = FC_INIT;
+
+static void FntCache_free(FntCache *fc)
+{
+	if (fc->cap)
+		free(fc->fonts);
+}
+
+enum fnt_type {
+	kFT_ui_small,
+	kFT_ui_big,
+};
+
+static int probe_fonts(unsigned n, ...)
+{
+	va_list ap;
+	va_start(ap, n);
+
+	for (unsigned i = 0; i < n; ++i) {
+		unsigned type = va_arg(ap, unsigned);
+		double pt = va_arg(ap, double);
+		const char *path = va_arg(ap, char*);
+
+		// TODO load
+		printf("try load type %u @ %.2fpt at \"%s\"\n", type, pt, path);
+	}
+
+	va_end(ap);
+
+	return 0;
+}
+
+#define CFG_READ_OK 0
+#define CFG_READ_NOTHING_FOUND 1 // all paths have been checked and none of them exist
+
+static int cfg_try_paths(int n, const char **paths)
+{
+	struct files fs;
+	files_init(&fs);
+
+	for (int i = 0; i < n; ++i) {
+		const char *path = paths[i];
+		if (!path || !*path)
+			continue;
+
+		FILE *f = files_open(&fs, path, "rb");
+		if (!f) {
+			perror(path);
+			continue;
+		}
+
+		// TODO parallel parse files
+		// TODO skip/postpone parsing file if large
+	}
+
+	files_free(&fs);
+	return CFG_READ_NOTHING_FOUND;
+}
+
 int main(int argc, char **argv)
 {
+	const char *cfg_paths[] = {
+		"config.ini",
+		"../config.ini",
+		// TODO add OS specific paths
+	};
+
+	probe_legacy_files();
+	probe_fonts(1, kFT_ui_small, 10.0, "C:\\Windows\\Fonts\\SSERIFE.FON");
+
+	printf("legacy flags: 0x%X\n", legacy_flags);
+
+	switch (cfg_try_paths(ARRAY_SIZE(cfg_paths), cfg_paths)) {
+	default:
+		// TODO create cfg file
+		break;
+	}
+
 	if (!SDL_Init(SDL_INIT_VIDEO)) {
 		show_error("SDL_Init failed", SDL_GetError());
 		return 1;
@@ -435,21 +700,15 @@ int main(int argc, char **argv)
 	display(gfx);
 
 	custom_event = SDL_RegisterEvents(1);
-	struct async_task *t = async_start(parse_setup, NULL);
 
 	for (int running = 1; running;) {
 		SDL_Event event;
 		SDL_WaitEvent(&event);
 
+		if (event_process_high_prio(win, event, &running))
+			continue;
+
 		switch (event.type) {
-		case SDL_EVENT_QUIT:
-			running = 0;
-			break;
-		case SDL_EVENT_KEY_UP:
-			if (event.key.scancode == SDL_SCANCODE_F11)
-				toggle_fullscreen(win, gfx);
-			// TODO else case: try menuinfo.event_process
-			break;
 		default:
 			if (event.type == custom_event) {
 				handle_custom_event(win, gfx, event.user.code);
@@ -476,5 +735,8 @@ fail:
 		SDL_DestroyWindow(win);
 
 	SDL_Quit();
+
+	FntCache_free(&fc);
+
 	return ret;
 }
