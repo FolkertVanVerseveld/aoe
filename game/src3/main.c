@@ -12,21 +12,21 @@
 #include "../src/engine/endian.h"
 #include "os.h"
 #include "async.h"
-#include "legacy.h"
+#include "ui.h"
 
-#define DEFAULT_WIDTH 800
+#define DEFAULT_WIDTH  800
 #define DEFAULT_HEIGHT 640
 
-#define SETUP_WIDTH 270
+#define SETUP_WIDTH  270
 #define SETUP_HEIGHT 120
 
-#define SETUP_MENU_WIDTH 640
+#define SETUP_MENU_WIDTH  640
 #define SETUP_MENU_HEIGHT 480
 
-enum MenuState {
-	kMenu_setup_init, // 0
-	kMenu_setup_start // 1
-} menu_state;
+#define GAME_MIN_MENU_WIDTH  640
+#define GAME_MIN_MENU_HEIGHT 480
+
+enum MenuState menu_state;
 
 int setup_menu_event_process(SDL_Event);
 
@@ -38,7 +38,8 @@ struct MenuInfo {
 	int (*event_process)(SDL_Event);
 } menu_infos[] = {
 	{SETUP_WIDTH, SETUP_HEIGHT},
-	{SETUP_MENU_WIDTH, SETUP_MENU_HEIGHT, 0, setup_menu_event_process}
+	{SETUP_MENU_WIDTH, SETUP_MENU_HEIGHT, 0, setup_menu_event_process},
+	{GAME_MIN_MENU_WIDTH, GAME_MIN_MENU_HEIGHT},
 };
 
 #define LOG(s) logs(__FILE__, __LINE__, (s))
@@ -850,14 +851,12 @@ static void Legacy_free(Legacy *l)
 	close_handles(2, l->demoExe, l->setupDll);
 }
 
-struct str {
+typedef struct str {
 	char *data;
 	unsigned count, cap;
-};
+} Str;
 
 #define STR_INIT {NULL, 0, 0}
-
-typedef struct str Str;
 
 static void Str_init(Str *s)
 {
@@ -952,18 +951,15 @@ static void Legacy_parse_oem(Legacy *legacy)
 	if (!data)
 		goto free_mapping;
 
-	// parse Interfac.drs
-	// TODO use assets
-	DRS *drs = DRS_open(data, file_size);
+	// TODO init and free outside this function scope
+	Assets_init(data, file_size);
 
-	bool found = DRS_load(drs, kDrs_bkg_main_menu);
-	printf("found menu: %s\n", found ? "yes" : "no");
+	if (!Assets_load(kMenu_main_menu))
+		fprintf(stderr, "failed to load main menu\n");
 
-	found = DRS_load(drs, kDrs_pal_default);
-	printf("found palette: %s\n", found ? "yes" : "no");
+	Assets_free();
 
-	DRS_free(drs);
-
+	// NOTE Assets_free must be run before this
 	UnmapViewOfFile(data);
 
 free_mapping:
@@ -1074,7 +1070,7 @@ int main(int argc, char **argv)
 	async_await(t, NULL);
 	ret = 0;
 
-fail_ttf:
+//fail_ttf:
 	CachedText_free(&txt_setup);
 
 	FntCache_free(&fc);

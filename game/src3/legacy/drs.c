@@ -3,11 +3,7 @@
 
 #include <stdlib.h>
 #include <string.h>
-
-struct mem_view {
-	const void *data;
-	unsigned size;
-};
+#include <stdio.h>
 
 struct drs_list {
 	uint32_t type;
@@ -40,8 +36,6 @@ struct drs {
 	} items;
 };
 
-typedef struct mem_view MemView;
-
 /** Return pointer to block in memview, or NULL if out of bounds. */
 static inline void *MemView_offset(const MemView *mv, size_t from, size_t size)
 {
@@ -54,12 +48,12 @@ static inline void *MemView_offset(const MemView *mv, size_t from, size_t size)
 static inline MemView MemView_sv(const MemView *mv, size_t from, size_t size)
 {
 	MemView sv = { NULL, 0 };
+	void *start = MemView_offset(mv, from, size);
 
-	if (from > mv->size || from + size > mv->size)
-		return sv;
-
-	sv.data = (const unsigned char*)mv->data + from;
-	sv.size = size;
+	if (start) {
+		sv.data = start;
+		sv.size = size;
+	}
 
 	return sv;
 }
@@ -157,9 +151,9 @@ DRS *DRS_open(const void *mem, size_t size)
 			for (unsigned j = 0; j < lst->size; ++j, ++from) {
 				struct drs_item item;
 
-				item.id = le32toh(from->id);
+				item.id     = le32toh(from->id);
 				item.offset = le32toh(from->offset);
-				item.size = le32toh(from->size);
+				item.size   = le32toh(from->size);
 
 				d->items.data[d->items.count++] = item;
 			}
@@ -206,11 +200,91 @@ const void *binary_search(const void *key, const void *base, size_t count, size_
 	return NULL;
 }
 
-bool DRS_load(const DRS *drs, unsigned id)
+static bool load_bkg(const DRS *drs, LegacyRes *res)
+{
+	const char *bkg_data = res->mv.data;
+
+	char name0[16], name1[16], name2[16];
+	int id[3];
+	char pal_name[16];
+	unsigned pal_id;
+	char cur_name[16];
+	unsigned cur_id;
+	unsigned shade;
+	char btn_file[16];
+	int btn_id;
+
+	char dlg_name[16];
+	unsigned dlg_id;
+	unsigned bkg_pos, bkg_col;
+	unsigned bevel_col[6], text_col[6], focus_col[6], state_col[6];
+
+	int items = sscanf(bkg_data,
+		"background1_files %15s none %d -1\n"
+		"background2_files %15s none %d -1\n"
+		"background3_files %15s none %d -1\n"
+		"palette_file %15s %u\n"
+		"cursor_file %15s %u\n"
+		"shade_amount percent %u\n"
+		"button_file %s %d\n"
+		"popup_dialog_sin %15s %u\n"
+		"background_position %u\n"
+		"background_color %u\n"
+		"bevel_colors %u %u %u %u %u %u\n"
+		"text_color1 %u %u %u\n"
+		"text_color2 %u %u %u\n"
+		"focus_color1 %u %u %u\n"
+		"focus_color2 %u %u %u\n"
+		"state_color1 %u %u %u\n"
+		"state_color2 %u %u %u\n",
+		name0, &id[0], name1, &id[1], name2, &id[2],
+		pal_name, &pal_id, cur_name, &cur_id, &shade,
+		btn_file, &btn_id, dlg_name, &dlg_id, &bkg_pos, &bkg_col,
+		&bevel_col[0], &bevel_col[1], &bevel_col[2],
+		&bevel_col[3], &bevel_col[4], &bevel_col[5],
+		&text_col[0], &text_col[1], &text_col[2],
+		&text_col[3], &text_col[4], &text_col[5],
+		&focus_col[0], &focus_col[1], &focus_col[2],
+		&focus_col[3], &focus_col[4], &focus_col[5],
+		&state_col[0], &state_col[1], &state_col[2],
+		&state_col[3], &state_col[4], &state_col[5]);
+
+	if (items != 6 + 11 + 4 * 6)
+		return false;
+
+	if (id[1] < 0) id[1] = id[0];
+	if (id[2] < 0) id[2] = id[0];
+
+	// TODO stub
+	LegacyRes palette;
+
+	if (!DRS_load(drs, &palette, kRT_palette, pal_id))
+		return false;
+
+	return false;
+}
+
+bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id)
 {
 	struct drs_item needle = { .id = id }, *item;
 
 	item = binary_search(&needle, drs->items.data, drs->items.count, sizeof(struct drs_item), qsort_cmp_drs_item);
+	if (!item)
+		return false;
 
-	return item != NULL;
+	res->type = type;
+	res->id = id;
+	res->mv = MemView_sv(&drs->mv, item->offset, item->size);
+
+	// TODO parse type
+	switch (type) {
+	case kRT_background:
+		return load_bkg(drs, res);
+	case kRT_palette:
+		// TODO stub
+	default:
+		return false; // unknown type
+	}
+
+	return true;
 }

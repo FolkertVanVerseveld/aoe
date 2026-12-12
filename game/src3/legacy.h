@@ -5,6 +5,11 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+typedef struct mem_view {
+	const void *data;
+	unsigned size;
+} MemView;
+
 struct drs;
 typedef struct drs DRS;
 
@@ -16,6 +21,17 @@ enum drs_id {
 	kDrs_pal_default = 50500,
 };
 
-bool DRS_load(const DRS *drs, unsigned id);
+enum resource_type {
+	kRT_unknown,
+	kRT_background,
+	kRT_palette,
+};
+
+typedef struct legacy_resource {
+	unsigned type, id;
+	MemView mv;
+} LegacyRes;
+
+bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id);
 
 #endif
