@@ -185,7 +185,32 @@ void DRS_free(DRS *drs)
 	free(drs);
 }
 
-bool DRS_load(unsigned id)
+/** Yes C11 provides bsearch, no I don't want to depend on that implementation... */
+const void *binary_search(const void *key, const void *base, size_t count, size_t element_size, int (*cmp)(const void*, const void*))
 {
-	return false;
+	const unsigned char *bytes = base;
+
+	for (size_t low = 0, mid, high = count; low < high;) {
+		mid = low + (high - low) / 2;
+		const void *el = bytes + mid * element_size;
+		int r = cmp(key, el);
+
+		if (r < 0)
+			high = mid;
+		else if (r > 0)
+			low = mid + 1;
+		else
+			return el;
+	}
+
+	return NULL;
+}
+
+bool DRS_load(const DRS *drs, unsigned id)
+{
+	struct drs_item needle = { .id = id }, *item;
+
+	item = binary_search(&needle, drs->items.data, drs->items.count, sizeof(struct drs_item), qsort_cmp_drs_item);
+
+	return item != NULL;
 }

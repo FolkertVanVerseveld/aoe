@@ -13,8 +13,9 @@ void DRS_free(DRS*);
 
 enum drs_id {
 	kDrs_bkg_main_menu = 50051,
+	kDrs_pal_default = 50500,
 };
 
-bool DRS_load(unsigned id);
+bool DRS_load(const DRS *drs, unsigned id);
 
 #endif

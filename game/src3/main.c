@@ -952,10 +952,16 @@ static void Legacy_parse_oem(Legacy *legacy)
 	if (!data)
 		goto free_mapping;
 
-	// TODO parse Interfac.drs
+	// parse Interfac.drs
+	// TODO use assets
 	DRS *drs = DRS_open(data, file_size);
-	bool found = DRS_load(kDrs_bkg_main_menu);
+
+	bool found = DRS_load(drs, kDrs_bkg_main_menu);
 	printf("found menu: %s\n", found ? "yes" : "no");
+
+	found = DRS_load(drs, kDrs_pal_default);
+	printf("found palette: %s\n", found ? "yes" : "no");
+
 	DRS_free(drs);
 
 	UnmapViewOfFile(data);
