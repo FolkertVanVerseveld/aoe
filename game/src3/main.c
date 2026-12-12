@@ -12,6 +12,7 @@
 #include "../src/engine/endian.h"
 #include "os.h"
 #include "async.h"
+#include "legacy.h"
 
 #define DEFAULT_WIDTH 800
 #define DEFAULT_HEIGHT 640
@@ -952,6 +953,10 @@ static void Legacy_parse_oem(Legacy *legacy)
 		goto free_mapping;
 
 	// TODO parse Interfac.drs
+	DRS *drs = DRS_open(data, file_size);
+	bool found = DRS_load(kDrs_bkg_main_menu);
+	printf("found menu: %s\n", found ? "yes" : "no");
+	DRS_free(drs);
 
 	UnmapViewOfFile(data);
 
@@ -969,6 +974,11 @@ static void *fun(void *arg)
 	if (l->flags & LF_OEM) {
 		// TODO read original game
 		Legacy_parse_oem(l);
+
+		SDL_Event ev = { 0 };
+		ev.type = custom_event;
+		ev.user.code = 0;
+		SDL_PushEvent(&ev);
 	}
 
 	if (l->flags & LF_TRIAL) {
@@ -1033,7 +1043,6 @@ int main(int argc, char **argv)
 	display(gfx);
 
 	custom_event = SDL_RegisterEvents(1);
-
 	struct async_task *t = async_start(fun, &legacy);
 
 	for (int running = 1; running;) {

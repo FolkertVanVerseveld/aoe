@@ -26,7 +26,7 @@ extern "C" struct async_task *async_start(void *(*run)(void *), void *arg)
 	}
 }
 
-extern "C" int async_wait(struct async_task *task, void **result)
+extern "C" int async_await(struct async_task *task, void **result)
 {
 	std::unique_ptr<async_task> job(task);
 
