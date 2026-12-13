@@ -36,26 +36,9 @@ struct drs {
 	} items;
 };
 
-/** Return pointer to block in memview, or NULL if out of bounds. */
-static inline void *MemView_offset(const MemView *mv, size_t from, size_t size)
+static inline void *MemView_memchr(const MemView *mv, int ch)
 {
-	if (from > mv->size || from + size > mv->size)
-		return NULL;
-
-	return (const unsigned char*)mv->data + from;
-}
-
-static inline MemView MemView_sv(const MemView *mv, size_t from, size_t size)
-{
-	MemView sv = { NULL, 0 };
-	void *start = MemView_offset(mv, from, size);
-
-	if (start) {
-		sv.data = start;
-		sv.size = size;
-	}
-
-	return sv;
+	return mv->data ? memchr(mv->data, ch, mv->size) : NULL;
 }
 
 static int qsort_cmp_drs_item(const void *a, const void *b)
@@ -140,7 +123,7 @@ DRS *DRS_open(const void *mem, size_t size)
 		for (unsigned i = 0; i < nlist; ++i) {
 			lst = &d->lst[i];
 
-			struct drs_item *items = MemView_offset(mv, lst->offset, lst->size * sizeof *items);
+			struct drs_item *items = MemView_offset(mv, lst->offset, lst->size * sizeof * items);
 			if (!items)
 				continue;
 
@@ -179,8 +162,17 @@ void DRS_free(DRS *drs)
 	free(drs);
 }
 
+void LegacyRes_free(LegacyRes *res)
+{
+	switch (res->type) {
+	case kRT_palette:
+		SDL_DestroyPalette(res->data.pal);
+		break;
+	}
+}
+
 /** Yes C11 provides bsearch, no I don't want to depend on that implementation... */
-const void *binary_search(const void *key, const void *base, size_t count, size_t element_size, int (*cmp)(const void*, const void*))
+const void *binary_search(const void *key, const void *base, size_t count, size_t element_size, int (*cmp)(const void *, const void *))
 {
 	const unsigned char *bytes = base;
 
@@ -200,6 +192,51 @@ const void *binary_search(const void *key, const void *base, size_t count, size_
 	return NULL;
 }
 
+static const char JASC_PAL[] = {
+	"JASC-PAL\r\n"
+	"0100\r\n"
+	"256\r\n"
+};
+
+static bool load_pal(LegacyRes *res)
+{
+	bool loaded = false;
+	SDL_Palette *pal;
+
+	unsigned lines = 256;
+	MemView sv = MemView_right(&res->mv, strlen(JASC_PAL));
+	if (!sv.size || !(pal = SDL_CreatePalette(lines)))
+		goto fail;
+
+	for (unsigned i = 0; i < lines; ++i) {
+		unsigned rgb[3];
+		const char *nl;
+
+		if (!sv.size || !(nl = MemView_memchr(&sv, '\n')) || sscanf((const char *)sv.data, "%u %u %u", &rgb[0], &rgb[1], &rgb[2]) != 3)
+			goto fail; // unexpected EOF or invalid data
+
+		SDL_Color *col = &pal->colors[i];
+		col->r = rgb[0];
+		col->g = rgb[1];
+		col->b = rgb[2];
+		col->a = SDL_ALPHA_OPAQUE;
+
+		sv = MemView_ptr(&sv, nl + 1);
+	}
+
+	res->data.pal = pal;
+	loaded = true;
+fail:
+	if (!loaded) {
+		if (pal)
+			SDL_DestroyPalette(pal);
+		res->type = kRT_unknown;
+	}
+
+	return loaded;
+}
+
+// refactor to legacy/background.c
 static bool load_bkg(const DRS *drs, LegacyRes *res)
 {
 	const char *bkg_data = res->mv.data;
@@ -255,18 +292,29 @@ static bool load_bkg(const DRS *drs, LegacyRes *res)
 	if (id[1] < 0) id[1] = id[0];
 	if (id[2] < 0) id[2] = id[0];
 
-	// TODO stub
-	LegacyRes palette;
+	LegacyRes palette = LEGACY_RES_INIT, image = LEGACY_RES_INIT;
+	bool good = true;
 
-	if (!DRS_load(drs, &palette, kRT_palette, pal_id))
-		return false;
+	good &= DRS_load(drs, &palette, kRT_palette, pal_id);
 
-	return false;
+	// TODO load screen data etc.
+	good &= DRS_load(drs, &image, kRT_slp, id[0]);
+
+	LegacyRes_free(&image);
+	LegacyRes_free(&palette);
+
+	if (!good)
+		res->type = kRT_unknown;
+
+	return good;
 }
+
+extern bool load_slp(LegacyRes *res);
 
 bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id)
 {
 	struct drs_item needle = { .id = id }, *item;
+	LegacyRes_init(res);
 
 	item = binary_search(&needle, drs->items.data, drs->items.count, sizeof(struct drs_item), qsort_cmp_drs_item);
 	if (!item)
@@ -276,14 +324,11 @@ bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id)
 	res->id = id;
 	res->mv = MemView_sv(&drs->mv, item->offset, item->size);
 
-	// TODO parse type
 	switch (type) {
-	case kRT_background:
-		return load_bkg(drs, res);
-	case kRT_palette:
-		// TODO stub
-	default:
-		return false; // unknown type
+	case kRT_background: return load_bkg(drs, res);
+	case kRT_palette   : return load_pal(res);
+	case kRT_slp       : return load_slp(res); // TODO add void* arg for palette
+	default: res->type = kRT_unknown; return false; // unknown type
 	}
 
 	return true;

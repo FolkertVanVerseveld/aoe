@@ -26,7 +26,9 @@ bool Assets_load(unsigned menu)
 	switch (menu) {
 	case kMenu_main_menu:
 		found &= DRS_load(drs_interface, &res, kRT_background, kDrs_bkg_main_menu);
+		LegacyRes_free(&res);
 		found &= DRS_load(drs_interface, &res, kRT_palette, kDrs_pal_default);
+		LegacyRes_free(&res);
 
 		printf("resources found: %s\n", found ? "yes" : "no");
 		return found;

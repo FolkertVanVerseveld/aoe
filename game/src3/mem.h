@@ -1,0 +1,61 @@
+#ifndef AOE_MEM_H
+#define AOE_MEM_H 1
+
+#include <stddef.h>
+
+typedef struct mem_view {
+	const void *data;
+	unsigned size;
+} MemView;
+
+// these functions could be declared external,
+// but they're too simple and I prefer to let the compiler decide
+
+/** Return pointer to block in memview, or NULL if out of bounds. */
+static inline void *MemView_offset(const MemView *mv, size_t from, size_t size)
+{
+	if (from > mv->size || from + size > mv->size)
+		return NULL;
+
+	return (unsigned char*)mv->data + from;
+}
+
+static inline MemView MemView_sv(const MemView *mv, size_t from, size_t size)
+{
+	MemView sv = { NULL, 0 };
+	void *start = MemView_offset(mv, from, size);
+
+	if (start) {
+		sv.data = start;
+		sv.size = size;
+	}
+
+	return sv;
+}
+
+static inline MemView MemView_right(const MemView *mv, size_t from)
+{
+	MemView sv = { NULL, 0 };
+	if (from >= mv->size)
+		return sv;
+
+	sv.data = (const unsigned char*)mv->data + from;
+	sv.size = mv->size - from;
+
+	return sv;
+}
+
+static inline MemView MemView_ptr(const MemView *mv, void *ptr)
+{
+	MemView sv = { NULL, 0 };
+	const unsigned char *end = (const unsigned char*)mv->data + mv->size;
+	if (ptr < sv.data || (const unsigned char*)ptr > end)
+		return sv;
+
+	sv.size = (size_t)(end - (const unsigned char*)ptr);
+	sv.data = ptr;
+
+	return sv;
+}
+
+#endif

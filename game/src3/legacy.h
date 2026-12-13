@@ -5,10 +5,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-typedef struct mem_view {
-	const void *data;
-	unsigned size;
-} MemView;
+#include "mem.h"
+
+#include <SDL3/SDL_pixels.h>
 
 struct drs;
 typedef struct drs DRS;
@@ -25,13 +24,27 @@ enum resource_type {
 	kRT_unknown,
 	kRT_background,
 	kRT_palette,
+	kRT_slp,
 };
 
 typedef struct legacy_resource {
 	unsigned type, id;
 	MemView mv;
+	union resource_data {
+		SDL_Palette *pal;
+	} data;
 } LegacyRes;
 
+#define LEGACY_RES_INIT {kRT_unknown}
+
+static inline void LegacyRes_init(LegacyRes *res)
+{
+	res->type = kRT_unknown;
+}
+
+void LegacyRes_free(LegacyRes*);
+
+/** Try fetch resource, \a res is always initialised. */
 bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id);
 
 #endif
