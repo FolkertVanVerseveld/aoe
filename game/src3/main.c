@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "../src/engine/endian.h"
+#include "assets.h"
 #include "os.h"
 #include "async.h"
 #include "ui.h"
@@ -63,6 +64,9 @@ struct cached_text {
 struct cached_text txt_setup;
 unsigned old_menu_state = 0;
 
+// TODO move this into image cache
+SDL_Texture *tex_background = NULL;
+
 static void display(SDL_Renderer *gfx)
 {
 	if (old_menu_state != menu_state) {
@@ -70,12 +74,17 @@ static void display(SDL_Renderer *gfx)
 		old_menu_state = menu_state;
 
 		SDL_Surface *surf = Background_get(menu_state);
-		printf("todo convert surf %p\n", surf);
+		if (surf)
+			tex_background = SDL_CreateTextureFromSurface(gfx, surf);
 	}
 
 	// TODO dispatch rendering using menu info
 	if (menu_state == kMenu_main_menu) {
-
+		SDL_FRect dst = { 0 };
+		SDL_GetTextureSize(tex_background, &dst.w, &dst.h);
+		SDL_RenderTexture(gfx, tex_background, NULL, &dst);
+		SDL_RenderPresent(gfx);
+		return;
 	}
 
 	SDL_SetRenderDrawColor(gfx, 128, 128, 128, SDL_ALPHA_OPAQUE);
@@ -443,6 +452,7 @@ static void SDL_ResizeWindow(SDL_Window *win, int w, int h)
 
 	SDL_SetWindowSize(win, w, h);
 	SDL_SetWindowPosition(win, x - dw / 2, y - dh / 2);
+	SDL_SetRenderLogicalPresentation(gfx, w, h, SDL_LOGICAL_PRESENTATION_LETTERBOX);
 }
 
 static int event_process_high_prio(SDL_Window *win, SDL_Event event, int *running)
@@ -1110,6 +1120,9 @@ int main(int argc, char **argv)
 fail_probe:
 	TTF_Quit();
 fail:
+	if (tex_background)
+		SDL_DestroyTexture(tex_background);
+
 	if (gfx)
 		SDL_DestroyRenderer(gfx);
 	if (win)

@@ -48,7 +48,6 @@ bool Assets_load(unsigned menu)
 				surf_background = surf;
 			}
 		}
-		LegacyRes_free(&res);
 		found &= DRS_load(drs_interface, &res, kRT_palette, kDrs_pal_default);
 		LegacyRes_free(&res);
 

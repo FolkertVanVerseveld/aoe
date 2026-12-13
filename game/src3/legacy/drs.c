@@ -183,14 +183,17 @@ static inline void LegacyRes_invalidate(LegacyRes *res)
 	LegacyRes_init(res);
 }
 
-SDL_Surface *LegacyRes_release_slp(LegacyRes *res)
+SDL_Surface *LegacyRes_release_slp(LegacyRes *res, const SDL_Palette *pal)
 {
 	if (res->type != kRT_slp)
 		return NULL;
 
 	SDL_Surface *surf = res->data.slp;
-	LegacyRes_invalidate(res);
 
+	if (!SDL_SetSurfacePalette(surf, pal) || !SDL_SetSurfaceColorKey(surf, true, 0))
+		return NULL;
+
+	LegacyRes_invalidate(res);
 	return surf;
 }
 
@@ -203,27 +206,6 @@ SDL_Surface *LegacyRes_release_background(LegacyRes *res)
 	LegacyRes_invalidate(res);
 
 	return surf;
-}
-
-/** Yes C11 provides bsearch, no I don't want to depend on that implementation... */
-const void *binary_search(const void *key, const void *base, size_t count, size_t element_size, int (*cmp)(const void *, const void *))
-{
-	const unsigned char *bytes = base;
-
-	for (size_t low = 0, mid, high = count; low < high;) {
-		mid = low + (high - low) / 2;
-		const void *el = bytes + mid * element_size;
-		int r = cmp(key, el);
-
-		if (r < 0)
-			high = mid;
-		else if (r > 0)
-			low = mid + 1;
-		else
-			return el;
-	}
-
-	return NULL;
 }
 
 static const char JASC_PAL[] = {
@@ -246,7 +228,7 @@ static bool load_pal(LegacyRes *res)
 		unsigned rgb[3];
 		const char *nl;
 
-		if (!sv.size || !(nl = MemView_memchr(&sv, '\n')) || sscanf((const char *)sv.data, "%u %u %u", &rgb[0], &rgb[1], &rgb[2]) != 3)
+		if (!sv.size || !(nl = MemView_memchr(&sv, '\n')) || sscanf((const char*)sv.data, "%u %u %u", &rgb[0], &rgb[1], &rgb[2]) != 3)
 			goto fail; // unexpected EOF or invalid data
 
 		SDL_Color *col = &pal->colors[i];
@@ -333,7 +315,7 @@ static bool load_bkg(const DRS *drs, LegacyRes *res)
 	// TODO load screen data etc.
 	good &= DRS_load(drs, &image, kRT_slp, id[0]);
 	if (good)
-		res->data.bkg = LegacyRes_release_slp(&image);
+		res->data.bkg = LegacyRes_release_slp(&image, palette.data.pal);
 
 	LegacyRes_free(&image);
 	LegacyRes_free(&palette);

@@ -43,7 +43,7 @@ static inline void LegacyRes_init(LegacyRes *res)
 void LegacyRes_free(LegacyRes*);
 
 /** Grabs image and ensures you can free res when this returns, may be NULL on failure. */
-SDL_Surface *LegacyRes_release_slp(LegacyRes*);
+SDL_Surface *LegacyRes_release_slp(LegacyRes*, const SDL_Palette*);
 
 // TODO change return type
 SDL_Surface *LegacyRes_release_background(LegacyRes*);

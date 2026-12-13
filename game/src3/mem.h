@@ -60,4 +60,25 @@ static inline MemView MemView_ptr(const MemView *mv, void *ptr)
 	return sv;
 }
 
+/** Yes C11 provides bsearch, no I don't want to depend on that implementation... */
+static inline const void *binary_search(const void *key, const void *base, size_t count, size_t element_size, int (*cmp)(const void*, const void*))
+{
+	const unsigned char *bytes = base;
+
+	for (size_t low = 0, mid, high = count; low < high;) {
+		mid = low + (high - low) / 2;
+		const void *el = bytes + mid * element_size;
+		int r = cmp(key, el);
+
+		if (r < 0)
+			high = mid;
+		else if (r > 0)
+			low = mid + 1;
+		else
+			return el;
+	}
+
+	return NULL;
+}
+
 #endif
