@@ -5,11 +5,11 @@
 
 typedef struct mem_view {
 	const void *data;
-	unsigned size;
+	size_t size;
 } MemView;
 
 // these functions could be declared external,
-// but they're too simple and I prefer to let the compiler decide
+// but they're too simple and I prefer to let the compiler decide regarding inlining
 
 /** Return pointer to block in memview, or NULL if out of bounds. */
 static inline void *MemView_offset(const MemView *mv, size_t from, size_t size)
@@ -20,6 +20,7 @@ static inline void *MemView_offset(const MemView *mv, size_t from, size_t size)
 	return (unsigned char*)mv->data + from;
 }
 
+/** Create SubView and always return valid object, may be empty.. */
 static inline MemView MemView_sv(const MemView *mv, size_t from, size_t size)
 {
 	MemView sv = { NULL, 0 };
@@ -45,6 +46,7 @@ static inline MemView MemView_right(const MemView *mv, size_t from)
 	return sv;
 }
 
+/** Like MemView_sv, but has ptr in mv, is empty when out of bounds. */
 static inline MemView MemView_ptr(const MemView *mv, void *ptr)
 {
 	MemView sv = { NULL, 0 };

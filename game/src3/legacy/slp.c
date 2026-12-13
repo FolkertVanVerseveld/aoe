@@ -3,6 +3,9 @@
 
 #include <stdlib.h>
 
+#include <SDL3/SDL_surface.h>
+#include <SDL3/SDL_stdinc.h>
+
 typedef struct slp_hdr {
 	char version[4];
 	int32_t frame_count;
@@ -18,7 +21,7 @@ typedef struct slp_frame_info {
 	int32_t hotspot_x, hotspot_y;
 } SlpFrame;
 
-static SlpFrame letoh_SlpFrame(const SlpFrame *from)
+static SlpFrame letoh_SlpFrame(const SlpFrame *from) // Little Endian to Host
 {
 	SlpFrame f;
 
@@ -51,7 +54,6 @@ bool load_slp(LegacyRes *res)
 	}
 	// parse frames
 	{
-		// TODO stub
 		if (hdr.frame_count <= 0)
 			return true; // DONE
 
@@ -61,8 +63,41 @@ bool load_slp(LegacyRes *res)
 		if (!from || !frames)
 			return false; // unexpected EOF or out of memory
 
-		for (uint32_t i = 0; i < hdr.frame_count; ++i)
+		for (int32_t i = 0; i < hdr.frame_count; ++i)
 			frames[i] = letoh_SlpFrame(&from[i]);
+
+		// second pass
+		for (int32_t i = 0; i < hdr.frame_count; ++i) {
+			SlpFrame *f = &frames[i];
+			if (f->width <= 0 || f->height <= 0)
+				continue;
+
+			SDL_Surface *surf = SDL_CreateSurface(f->width, f->height, SDL_PIXELFORMAT_INDEX8);
+			if (!surf)
+				continue;
+
+			if (!SDL_LockSurface(surf))
+				goto surf_end;
+
+			// TODO parse image data
+			// TODO refactor extract
+			for (int y = 0; y < surf->h; ++y) {
+				Uint8 *row = (Uint8*)surf->pixels + y * surf->pitch;
+
+				for (int x = 0; x < surf->w; ++x)
+					// TODO stub
+					row[x] = SDL_rand(256);
+			}
+
+			SDL_UnlockSurface(surf);
+
+			// TODO parse other images
+			hdr.frame_count = 1;
+			res->data.slp = surf;
+			break;
+surf_end:
+			SDL_DestroySurface(surf);
+		}
 
 		free(frames);
 	}

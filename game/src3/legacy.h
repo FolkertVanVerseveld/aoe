@@ -8,6 +8,7 @@
 #include "mem.h"
 
 #include <SDL3/SDL_pixels.h>
+#include <SDL3/SDL_surface.h>
 
 struct drs;
 typedef struct drs DRS;
@@ -30,8 +31,9 @@ enum resource_type {
 typedef struct legacy_resource {
 	unsigned type, id;
 	MemView mv;
-	union resource_data {
+	union legacy_resource_data {
 		SDL_Palette *pal;
+		SDL_Surface *slp;
 	} data;
 } LegacyRes;
 

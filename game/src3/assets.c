@@ -6,6 +6,9 @@
 #include <stdio.h>
 
 DRS *drs_interface;
+SDL_Surface *surf_background;
+
+// TODO load other DRS files as well
 
 void Assets_init(void *data, size_t file_size)
 {
@@ -14,10 +17,13 @@ void Assets_init(void *data, size_t file_size)
 
 void Assets_free(void)
 {
+	if (surf_background)
+		SDL_DestroySurface(surf_background);
 	if (drs_interface)
 		DRS_free(drs_interface);
 }
 
+// TODO cache resources from other loaded menus or provide option to free those assets on low-memory devices
 bool Assets_load(unsigned menu)
 {
 	LegacyRes res;

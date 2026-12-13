@@ -168,6 +168,10 @@ void LegacyRes_free(LegacyRes *res)
 	case kRT_palette:
 		SDL_DestroyPalette(res->data.pal);
 		break;
+	case kRT_slp:
+		// TODO stub
+		SDL_DestroySurface(res->data.slp);
+		break;
 	}
 }
 
