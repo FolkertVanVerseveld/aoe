@@ -313,9 +313,11 @@ static bool load_bkg(const DRS *drs, LegacyRes *res)
 	good &= DRS_load(drs, &palette, kRT_palette, pal_id);
 
 	// TODO load screen data etc.
-	good &= DRS_load(drs, &image, kRT_slp, id[0]);
+	good &= DRS_load(drs, &image, kRT_slp, id[0]); // FIXME /id[2]/id[0]/
 	if (good)
 		res->data.bkg = LegacyRes_release_slp(&image, palette.data.pal);
+
+	// TODO apply ui_border
 
 	LegacyRes_free(&image);
 	LegacyRes_free(&palette);

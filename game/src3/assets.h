@@ -13,7 +13,7 @@ enum asset_type {
 
 typedef struct resource {
 	unsigned type;
-	struct resource_data {
+	union resource_data {
 		SDL_Surface *image;
 	} data;
 } Resource;

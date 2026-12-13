@@ -7,6 +7,9 @@
 
 DRS *drs_interface;
 SDL_Surface *surf_background;
+UI_Border fullscreen_border = {
+	.bnds = { 0, 0, 640, 480 }
+};
 
 // TODO load other DRS files as well
 
