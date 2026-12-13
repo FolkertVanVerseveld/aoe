@@ -23,6 +23,12 @@ void Assets_free(void)
 		DRS_free(drs_interface);
 }
 
+SDL_Surface *Background_get(unsigned menu)
+{
+	(void)menu; // TODO use menu
+	return surf_background;
+}
+
 // TODO cache resources from other loaded menus or provide option to free those assets on low-memory devices
 bool Assets_load(unsigned menu)
 {
@@ -32,6 +38,16 @@ bool Assets_load(unsigned menu)
 	switch (menu) {
 	case kMenu_main_menu:
 		found &= DRS_load(drs_interface, &res, kRT_background, kDrs_bkg_main_menu);
+		if (found) {
+			// TODO extract
+			SDL_Surface *surf = LegacyRes_release_background(&res);
+			if (surf) {
+				if (surf_background)
+					SDL_DestroySurface(surf_background);
+
+				surf_background = surf;
+			}
+		}
 		LegacyRes_free(&res);
 		found &= DRS_load(drs_interface, &res, kRT_palette, kDrs_pal_default);
 		LegacyRes_free(&res);

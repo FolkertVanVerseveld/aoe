@@ -6,6 +6,7 @@
 #include <stdbool.h>
 
 #include "mem.h"
+#include "legacy/drs_ids.h"
 
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_surface.h>
@@ -15,11 +16,6 @@ typedef struct drs DRS;
 
 DRS *DRS_open(const void *mem, size_t size);
 void DRS_free(DRS*);
-
-enum drs_id {
-	kDrs_bkg_main_menu = 50051,
-	kDrs_pal_default = 50500,
-};
 
 enum resource_type {
 	kRT_unknown,
@@ -33,7 +29,7 @@ typedef struct legacy_resource {
 	MemView mv;
 	union legacy_resource_data {
 		SDL_Palette *pal;
-		SDL_Surface *slp;
+		SDL_Surface *slp, *bkg;
 	} data;
 } LegacyRes;
 
@@ -45,6 +41,12 @@ static inline void LegacyRes_init(LegacyRes *res)
 }
 
 void LegacyRes_free(LegacyRes*);
+
+/** Grabs image and ensures you can free res when this returns, may be NULL on failure. */
+SDL_Surface *LegacyRes_release_slp(LegacyRes*);
+
+// TODO change return type
+SDL_Surface *LegacyRes_release_background(LegacyRes*);
 
 /** Try fetch resource, \a res is always initialised. */
 bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id);

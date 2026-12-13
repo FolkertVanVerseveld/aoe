@@ -168,11 +168,41 @@ void LegacyRes_free(LegacyRes *res)
 	case kRT_palette:
 		SDL_DestroyPalette(res->data.pal);
 		break;
-	case kRT_slp:
+	case kRT_background:
 		// TODO stub
+		SDL_DestroySurface(res->data.bkg);
+		break;
+	case kRT_slp:
 		SDL_DestroySurface(res->data.slp);
 		break;
 	}
+}
+
+static inline void LegacyRes_invalidate(LegacyRes *res)
+{
+	LegacyRes_init(res);
+}
+
+SDL_Surface *LegacyRes_release_slp(LegacyRes *res)
+{
+	if (res->type != kRT_slp)
+		return NULL;
+
+	SDL_Surface *surf = res->data.slp;
+	LegacyRes_invalidate(res);
+
+	return surf;
+}
+
+SDL_Surface *LegacyRes_release_background(LegacyRes *res)
+{
+	if (res->type != kRT_background)
+		return NULL;
+
+	SDL_Surface *surf = res->data.bkg;
+	LegacyRes_invalidate(res);
+
+	return surf;
 }
 
 /** Yes C11 provides bsearch, no I don't want to depend on that implementation... */
@@ -232,9 +262,8 @@ static bool load_pal(LegacyRes *res)
 	loaded = true;
 fail:
 	if (!loaded) {
-		if (pal)
-			SDL_DestroyPalette(pal);
-		res->type = kRT_unknown;
+		if (pal) SDL_DestroyPalette(pal);
+		LegacyRes_invalidate(res);
 	}
 
 	return loaded;
@@ -303,12 +332,14 @@ static bool load_bkg(const DRS *drs, LegacyRes *res)
 
 	// TODO load screen data etc.
 	good &= DRS_load(drs, &image, kRT_slp, id[0]);
+	if (good)
+		res->data.bkg = LegacyRes_release_slp(&image);
 
 	LegacyRes_free(&image);
 	LegacyRes_free(&palette);
 
 	if (!good)
-		res->type = kRT_unknown;
+		LegacyRes_invalidate(res);
 
 	return good;
 }

@@ -68,9 +68,15 @@ static void display(SDL_Renderer *gfx)
 	if (old_menu_state != menu_state) {
 		printf("menu changed: %u -> %u\n", old_menu_state, menu_state);
 		old_menu_state = menu_state;
+
+		SDL_Surface *surf = Background_get(menu_state);
+		printf("todo convert surf %p\n", surf);
 	}
 
 	// TODO dispatch rendering using menu info
+	if (menu_state == kMenu_main_menu) {
+
+	}
 
 	SDL_SetRenderDrawColor(gfx, 128, 128, 128, SDL_ALPHA_OPAQUE);
 	SDL_RenderClear(gfx);
@@ -463,7 +469,8 @@ static void handle_custom_event(SDL_Window *win, SDL_Renderer *gfx, Sint32 code)
 	if (code != 0)
 		return;
 
-	menu_state = kMenu_setup_start;
+	// TODO find next menu state
+	menu_state = kMenu_main_menu;
 	const struct MenuInfo *mi = &menu_infos[menu_state];
 
 	if (!(mi->options & MO_TOGGLE_FULLSCREEN))
