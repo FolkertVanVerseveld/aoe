@@ -61,9 +61,17 @@ struct cached_text {
 };
 
 struct cached_text txt_setup;
+unsigned old_menu_state = 0;
 
 static void display(SDL_Renderer *gfx)
 {
+	if (old_menu_state != menu_state) {
+		printf("menu changed: %u -> %u\n", old_menu_state, menu_state);
+		old_menu_state = menu_state;
+	}
+
+	// TODO dispatch rendering using menu info
+
 	SDL_SetRenderDrawColor(gfx, 128, 128, 128, SDL_ALPHA_OPAQUE);
 	SDL_RenderClear(gfx);
 
@@ -782,17 +790,24 @@ static void parse_debug_argv(int argc, char **argv)
 	}
 }
 
-struct legacy {
-	HANDLE setupDll;
+typedef struct legacy {
+	HANDLE oemEula;
 	HANDLE demoExe;
 	unsigned flags;
-};
 
-typedef struct legacy Legacy;
+	// TODO add other drs files
+	HANDLE drs;
+	HANDLE drs_mapping;
+	LPVOID drs_data;
+} Legacy;
 
 Legacy legacy = {
 	INVALID_HANDLE_VALUE,
 	INVALID_HANDLE_VALUE,
+	0,
+	INVALID_HANDLE_VALUE,
+	INVALID_HANDLE_VALUE,
+	NULL,
 };
 
 static HANDLE open_file_if_not_empty(const char *path, LONGLONG *fsize)
@@ -806,7 +821,7 @@ static HANDLE open_file_if_not_empty(const char *path, LONGLONG *fsize)
 
 	if (!GetFileSizeEx(file, &file_size) || file_size.QuadPart == 0) {
 		CloseHandle(file);
-		file = INVALID_HANDLE_VALUE;
+		return INVALID_HANDLE_VALUE;
 	}
 
 	if (fsize)
@@ -818,10 +833,11 @@ static HANDLE open_file_if_not_empty(const char *path, LONGLONG *fsize)
 static void Legacy_probe_files(Legacy *l)
 {
 	// Only official install will have an EULA
-	// TODO use SHGetKnownFolderPath FOLDERID_ProgramFiles
+	// FIXME use SHGetKnownFolderPath FOLDERID_ProgramFiles
+	// FIXME allow user to specify custom path(s) in config.ini
 	HANDLE file = open_file_if_not_empty("C:\\Program Files (x86)\\Microsoft Games\\Age of Empires\\EULA.RTF", NULL);
 	if (file != INVALID_HANDLE_VALUE) {
-		l->setupDll = file;
+		l->oemEula = file;
 		l->flags |= LF_OEM;
 	}
 
@@ -848,7 +864,10 @@ static void close_handles(unsigned n, /* handle0, handle1, */...)
 
 static void Legacy_free(Legacy *l)
 {
-	close_handles(2, l->demoExe, l->setupDll);
+	if (l->drs_data)
+		UnmapViewOfFile(l->drs_data);
+
+	close_handles(4, l->demoExe, l->oemEula, l->drs, l->drs_mapping);
 }
 
 typedef struct str {
@@ -934,6 +953,8 @@ static void win_find_local_ini(void)
 	Str_free(&s);
 }
 
+// TODO currently this method can only be called once
+// FIXME ensure it can be called again
 static void Legacy_parse_oem(Legacy *legacy)
 {
 	LONGLONG file_size;
@@ -951,16 +972,14 @@ static void Legacy_parse_oem(Legacy *legacy)
 	if (!data)
 		goto free_mapping;
 
-	// TODO init and free outside this function scope
-	Assets_init(data, file_size);
+	Assets_init(data, file_size); // FIXME extract this so this method can be called again
 
 	if (!Assets_load(kMenu_main_menu))
 		fprintf(stderr, "failed to load main menu\n");
 
-	Assets_free();
-
-	// NOTE Assets_free must be run before this
-	UnmapViewOfFile(data);
+	legacy->drs = file;
+	legacy->drs_mapping = mapping;
+	return;
 
 free_mapping:
 	CloseHandle(mapping);
@@ -979,7 +998,7 @@ static void *fun(void *arg)
 
 		SDL_Event ev = { 0 };
 		ev.type = custom_event;
-		ev.user.code = 0;
+		ev.user.code = 0; // TODO no hardcoded user.code
 		SDL_PushEvent(&ev);
 	}
 
@@ -988,6 +1007,13 @@ static void *fun(void *arg)
 	}
 
 	return NULL;
+}
+
+static void globals_cleanup(void)
+{
+	Assets_free();
+	Legacy_free(&legacy);
+	Str_free(&ini_path);
 }
 
 int main(int argc, char **argv)
@@ -1083,8 +1109,7 @@ fail:
 		SDL_DestroyWindow(win);
 
 	SDL_Quit();
+	globals_cleanup();
 
-	Legacy_free(&legacy);
-	Str_free(&ini_path);
 	return ret;
 }
