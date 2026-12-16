@@ -162,6 +162,24 @@ void DRS_free(DRS *drs)
 	free(drs);
 }
 
+static inline void LegacyBackground_free(LegacyBackground *bkg)
+{
+	if (!bkg)
+		return;
+
+	MemView_free(&bkg->kv_data);
+
+	for (unsigned i = 0; i < 3; ++i) {
+		SDL_Surface *surf = bkg->surf[i];
+		SDL_Texture *tex = bkg->tex[i];
+
+		if (surf) SDL_DestroySurface(surf);
+		if (tex ) SDL_DestroyTexture(tex);
+	}
+
+	free(bkg);
+}
+
 void LegacyRes_free(LegacyRes *res)
 {
 	switch (res->type) {
@@ -169,18 +187,12 @@ void LegacyRes_free(LegacyRes *res)
 		SDL_DestroyPalette(res->data.pal);
 		break;
 	case kRT_background:
-		// TODO stub
-		SDL_DestroySurface(res->data.bkg);
+		LegacyBackground_free(res->data.background);
 		break;
 	case kRT_slp:
 		SDL_DestroySurface(res->data.slp);
 		break;
 	}
-}
-
-static inline void LegacyRes_invalidate(LegacyRes *res)
-{
-	LegacyRes_init(res);
 }
 
 SDL_Surface *LegacyRes_release_slp(LegacyRes *res, const SDL_Palette *pal)
@@ -202,9 +214,17 @@ SDL_Surface *LegacyRes_release_background(LegacyRes *res)
 	if (res->type != kRT_background)
 		return NULL;
 
-	SDL_Surface *surf = res->data.bkg;
-	LegacyRes_invalidate(res);
+	// TODO allow api to specify idx
+	LegacyBackground *bkg = res->data.background;
+	if (!bkg) {
+		LegacyRes_invalidate(res);
+		return NULL;
+	}
 
+	SDL_Surface *surf = bkg->surf[0];
+	bkg->surf[0] = NULL;
+
+	LegacyRes_free(res);
 	return surf;
 }
 
@@ -214,9 +234,9 @@ static const char JASC_PAL[] = {
 	"256\r\n"
 };
 
+// FIXME also uses memview dup for palette parsing
 static bool load_pal(LegacyRes *res)
 {
-	bool loaded = false;
 	SDL_Palette *pal;
 
 	unsigned lines = 256;
@@ -241,93 +261,16 @@ static bool load_pal(LegacyRes *res)
 	}
 
 	res->data.pal = pal;
-	loaded = true;
+	return true;
+
 fail:
-	if (!loaded) {
-		if (pal) SDL_DestroyPalette(pal);
-		LegacyRes_invalidate(res);
-	}
+	if (pal) SDL_DestroyPalette(pal);
+	LegacyRes_invalidate(res);
 
-	return loaded;
+	return false;
 }
 
-// refactor to legacy/background.c
-static bool load_bkg(const DRS *drs, LegacyRes *res)
-{
-	const char *bkg_data = res->mv.data;
-
-	char name0[16], name1[16], name2[16];
-	int id[3];
-	char pal_name[16];
-	unsigned pal_id;
-	char cur_name[16];
-	unsigned cur_id;
-	unsigned shade;
-	char btn_file[16];
-	int btn_id;
-
-	char dlg_name[16];
-	unsigned dlg_id;
-	unsigned bkg_pos, bkg_col;
-	unsigned bevel_col[6], text_col[6], focus_col[6], state_col[6];
-
-	int items = sscanf(bkg_data,
-		"background1_files %15s none %d -1\n"
-		"background2_files %15s none %d -1\n"
-		"background3_files %15s none %d -1\n"
-		"palette_file %15s %u\n"
-		"cursor_file %15s %u\n"
-		"shade_amount percent %u\n"
-		"button_file %s %d\n"
-		"popup_dialog_sin %15s %u\n"
-		"background_position %u\n"
-		"background_color %u\n"
-		"bevel_colors %u %u %u %u %u %u\n"
-		"text_color1 %u %u %u\n"
-		"text_color2 %u %u %u\n"
-		"focus_color1 %u %u %u\n"
-		"focus_color2 %u %u %u\n"
-		"state_color1 %u %u %u\n"
-		"state_color2 %u %u %u\n",
-		name0, &id[0], name1, &id[1], name2, &id[2],
-		pal_name, &pal_id, cur_name, &cur_id, &shade,
-		btn_file, &btn_id, dlg_name, &dlg_id, &bkg_pos, &bkg_col,
-		&bevel_col[0], &bevel_col[1], &bevel_col[2],
-		&bevel_col[3], &bevel_col[4], &bevel_col[5],
-		&text_col[0], &text_col[1], &text_col[2],
-		&text_col[3], &text_col[4], &text_col[5],
-		&focus_col[0], &focus_col[1], &focus_col[2],
-		&focus_col[3], &focus_col[4], &focus_col[5],
-		&state_col[0], &state_col[1], &state_col[2],
-		&state_col[3], &state_col[4], &state_col[5]);
-
-	if (items != 6 + 11 + 4 * 6)
-		return false;
-
-	if (id[1] < 0) id[1] = id[0];
-	if (id[2] < 0) id[2] = id[0];
-
-	LegacyRes palette = LEGACY_RES_INIT, image = LEGACY_RES_INIT;
-	bool good = true;
-
-	good &= DRS_load(drs, &palette, kRT_palette, pal_id);
-
-	// TODO load screen data etc.
-	good &= DRS_load(drs, &image, kRT_slp, id[0]); // FIXME /id[2]/id[0]/
-	if (good)
-		res->data.bkg = LegacyRes_release_slp(&image, palette.data.pal);
-
-	// TODO apply ui_border
-
-	LegacyRes_free(&image);
-	LegacyRes_free(&palette);
-
-	if (!good)
-		LegacyRes_invalidate(res);
-
-	return good;
-}
-
+extern bool load_bkg(const DRS *drs, LegacyRes *res);
 extern bool load_slp(LegacyRes *res);
 
 bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id)
@@ -346,7 +289,7 @@ bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id)
 	switch (type) {
 	case kRT_background: return load_bkg(drs, res);
 	case kRT_palette   : return load_pal(res);
-	case kRT_slp       : return load_slp(res); // TODO add void* arg for palette
+	case kRT_slp       : return load_slp(res); // XXX add void* arg for palette??
 	default: res->type = kRT_unknown; return false; // unknown type
 	}
 

@@ -5,16 +5,22 @@
 #include <stdbool.h>
 
 #include <SDL3/SDL_surface.h>
+#include <SDL3/SDL_render.h>
 
 enum asset_type {
 	kAT_unknown,
 	kAT_background,
 };
 
+typedef struct resource_background {
+	SDL_Surface *image;
+	SDL_Texture *tex;
+} ResourceBackground;
+
 typedef struct resource {
 	unsigned type;
 	union resource_data {
-		SDL_Surface *image;
+		ResourceBackground bkg;
 	} data;
 } Resource;
 
@@ -25,6 +31,6 @@ void Assets_free(void);
 /** Read all resources needed to go to menustate */
 bool Assets_load(unsigned menu);
 
-SDL_Surface *Background_get(unsigned menu);
+ResourceBackground *Background_get(SDL_Renderer *r, unsigned menu);
 
 #endif

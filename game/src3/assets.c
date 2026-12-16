@@ -4,12 +4,14 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdarg.h>
 
 DRS *drs_interface;
-SDL_Surface *surf_background;
 UI_Border fullscreen_border = {
 	.bnds = { 0, 0, 640, 480 }
 };
+
+Resource res_background = { kAT_unknown, { NULL } };
 
 // TODO load other DRS files as well
 
@@ -18,18 +20,73 @@ void Assets_init(void *data, size_t file_size)
 	drs_interface = DRS_open(data, file_size);
 }
 
+static inline void resource_invalidate(Resource *r)
+{
+	r->type = kAT_unknown;
+}
+
+static void resource_free(Resource *r)
+{
+	switch (r->type) {
+	case kAT_background:
+		if (r->data.bkg.image)
+			SDL_DestroySurface(r->data.bkg.image);
+		break;
+	}
+
+	resource_invalidate(r);
+}
+
 void Assets_free(void)
 {
-	if (surf_background)
-		SDL_DestroySurface(surf_background);
+	resource_free(&res_background);
+
 	if (drs_interface)
 		DRS_free(drs_interface);
 }
 
-SDL_Surface *Background_get(unsigned menu)
+ResourceBackground *Background_get(SDL_Renderer *r, unsigned menu)
 {
-	(void)menu; // TODO use menu
-	return surf_background;
+	if (menu != kMenu_main_menu)
+		return NULL; // TODO check other menus
+
+	Resource *res = &res_background;
+
+	if (res->type != kAT_background)
+		return NULL; // not loaded or corrupted
+
+	if (!res->data.bkg.tex) {
+		SDL_Texture *tex = SDL_CreateTextureFromSurface(r, res->data.bkg.image);
+		if (!tex)
+			return NULL; // cannot create texture
+
+		res->data.bkg.tex = tex;
+	}
+
+	return &res->data.bkg;
+}
+
+static void resource_set(Resource *res, unsigned type, ...)
+{
+	resource_invalidate(res);
+
+	va_list ap;
+	va_start(ap, type);
+
+	switch (type) {
+		case kAT_background: {
+			SDL_Surface *surf = va_arg(ap, SDL_Surface*);
+			if (surf) {
+				resource_free(res);
+				res->data.bkg.image = surf;
+				res->data.bkg.tex = NULL;
+				res->type = type;
+			}
+			break;
+		}
+	}
+
+	va_end(ap);
 }
 
 // TODO cache resources from other loaded menus or provide option to free those assets on low-memory devices
@@ -44,12 +101,7 @@ bool Assets_load(unsigned menu)
 		if (found) {
 			// TODO extract
 			SDL_Surface *surf = LegacyRes_release_background(&res);
-			if (surf) {
-				if (surf_background)
-					SDL_DestroySurface(surf_background);
-
-				surf_background = surf;
-			}
+			resource_set(&res_background, kAT_background, surf);
 		}
 		found &= DRS_load(drs_interface, &res, kRT_palette, kDrs_pal_default);
 		LegacyRes_free(&res);

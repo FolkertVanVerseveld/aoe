@@ -10,6 +10,7 @@
 
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_surface.h>
+#include <SDL3/SDL_render.h>
 
 struct drs;
 typedef struct drs DRS;
@@ -24,12 +25,22 @@ enum resource_type {
 	kRT_slp,
 };
 
+// TODO use this
+typedef struct legacy_background {
+	MemView mv[3];
+	MemView kv_data; // plain text description from drs_item
+	// cached versions of mv data
+	SDL_Surface *surf[3];
+	SDL_Texture *tex[3];
+} LegacyBackground;
+
 typedef struct legacy_resource {
 	unsigned type, id;
 	MemView mv;
 	union legacy_resource_data {
 		SDL_Palette *pal;
-		SDL_Surface *slp, *bkg;
+		SDL_Surface *slp;
+		LegacyBackground *background;
 	} data;
 } LegacyRes;
 
@@ -40,6 +51,9 @@ static inline void LegacyRes_init(LegacyRes *res)
 	res->type = kRT_unknown;
 }
 
+// for now just an alias, but used to disambiguate
+static inline void LegacyRes_invalidate(LegacyRes *res) { LegacyRes_init(res); }
+
 void LegacyRes_free(LegacyRes*);
 
 /** Grabs image and ensures you can free res when this returns, may be NULL on failure. */
@@ -48,6 +62,8 @@ SDL_Surface *LegacyRes_release_slp(LegacyRes*, const SDL_Palette*);
 // TODO change return type
 SDL_Surface *LegacyRes_release_background(LegacyRes*);
 
+// TODO consider change loading to set of DRS to support cross DRS references
+//      (verify that should not be needed for legacy code)
 /** Try fetch resource, \a res is always initialised. */
 bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id);
 

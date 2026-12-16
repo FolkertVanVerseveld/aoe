@@ -2,6 +2,7 @@
 #define AOE_MEM_H 1
 
 #include <stddef.h>
+#include <stdlib.h>
 
 typedef struct mem_view {
 	const void *data;
@@ -58,6 +59,13 @@ static inline MemView MemView_ptr(const MemView *mv, void *ptr)
 	sv.data = ptr;
 
 	return sv;
+}
+
+// NOTE only call this if mv was created using MemView_dup and variants
+static inline void MemView_free(MemView *mv)
+{
+	if (mv->size)
+		free(mv->data);
 }
 
 /** Yes C11 provides bsearch, no I don't want to depend on that implementation... */

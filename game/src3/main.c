@@ -74,9 +74,9 @@ static void display(SDL_Renderer *gfx)
 		printf("menu changed: %u -> %u\n", old_menu_state, menu_state);
 		old_menu_state = menu_state;
 
-		SDL_Surface *surf = Background_get(menu_state);
-		if (surf)
-			tex_background = SDL_CreateTextureFromSurface(gfx, surf);
+		ResourceBackground *bkg = Background_get(gfx, menu_state);
+		if (bkg)
+			tex_background = bkg->tex;
 	}
 
 	// TODO dispatch rendering using menu info
@@ -1000,9 +1000,6 @@ int main(int argc, char **argv)
 fail_probe:
 	TTF_Quit();
 fail:
-	if (tex_background)
-		SDL_DestroyTexture(tex_background);
-
 	if (gfx)
 		SDL_DestroyRenderer(gfx);
 	if (win)
