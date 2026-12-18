@@ -61,12 +61,19 @@ static inline MemView MemView_ptr(const MemView *mv, void *ptr)
 	return sv;
 }
 
+// TODO move to mem.c
 // NOTE only call this if mv was created using MemView_dup and variants
 static inline void MemView_free(MemView *mv)
 {
 	if (mv->size)
 		free(mv->data);
 }
+
+/** Always try to copy with left and right padding, returns empty mv on failure. */
+MemView MemView_dup(const MemView *mv, size_t left, size_t right);
+
+/** Copies mv and appends '\0' to make it C string friendly, returns empty mv on failure. */
+MemView MemView_dup_cstr(const MemView *mv);
 
 /** Yes C11 provides bsearch, no I don't want to depend on that implementation... */
 static inline const void *binary_search(const void *key, const void *base, size_t count, size_t element_size, int (*cmp)(const void*, const void*))

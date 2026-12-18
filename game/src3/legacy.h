@@ -12,6 +12,12 @@
 #include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_render.h>
 
+#define LF_OEM   0x01 // official CD-ROM default installation path
+#define LF_TRIAL 0x02 // official Trial demo
+
+struct legacy;
+typedef struct legacy Legacy;
+
 struct drs;
 typedef struct drs DRS;
 
@@ -25,7 +31,6 @@ enum resource_type {
 	kRT_slp,
 };
 
-// TODO use this
 typedef struct legacy_background {
 	MemView mv[3];
 	MemView kv_data; // plain text description from drs_item
@@ -64,7 +69,11 @@ SDL_Surface *LegacyRes_release_background(LegacyRes*);
 
 // TODO consider change loading to set of DRS to support cross DRS references
 //      (verify that should not be needed for legacy code)
+// XXX /DRS*/Legacy*/ ?
 /** Try fetch resource, \a res is always initialised. */
 bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id);
+
+void Legacy_free(Legacy *l);
+unsigned Legacy_probe_files(Legacy *l);
 
 #endif

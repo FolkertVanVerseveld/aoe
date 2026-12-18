@@ -15,6 +15,7 @@
 #include "async.h"
 #include "ui.h"
 #include "legacy/pe.h"
+#include "legacy.h"
 
 #define DEFAULT_WIDTH  800
 #define DEFAULT_HEIGHT 640
@@ -187,66 +188,6 @@ static const char *lc_str(const char *key)
 	}
 
 	return key;
-}
-
-#define LF_OEM   0x01 // official CD-ROM default installation path
-#define LF_TRIAL 0x02 // official Trial demo
-
-unsigned legacy_flags = 0;
-
-// TODO remove
-static void probe_legacy_files(void)
-{
-	unsigned type = LF_OEM;
-	HANDLE file = CreateFile("C:\\Program Files (x86)\\Microsoft Games\\Age of Empires\\EULA.RTF", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-
-	if (file == INVALID_HANDLE_VALUE) {
-		type = LF_TRIAL;
-		file = CreateFile("MSAoE.exe", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-	}
-
-	if (file == INVALID_HANDLE_VALUE) {
-		show_error("Cannot start game", "Cannot find any legitimate installed version of Age of Empires or offline installer");
-		return;
-	}
-
-	legacy_flags |= type;
-
-	LARGE_INTEGER file_size;
-
-	if (!GetFileSizeEx(file, &file_size)) {
-		// TODO use LOG_F
-		LOG("Cannot determine filesize");
-		goto free_handle;
-	}
-
-	if (file_size.QuadPart == 0) {
-		// TODO use LOG_F
-		// file is empty, unreadable or corrupted
-		LOG("Unexpected empty file");
-		goto free_handle;
-	}
-
-	HANDLE mapping = CreateFileMapping(file, NULL, PAGE_READONLY, 0, 0, NULL);
-	if (!mapping) {
-		// TODO use LOG_F
-		LOG("Cannot open file mapping");
-		goto free_handle;
-	}
-
-	LPVOID data = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, file_size.QuadPart);
-	if (!data) {
-		LOG("Unable to map file to memory");
-		goto free_mapping;
-	}
-
-	parse_pe(data, file_size.QuadPart);
-	UnmapViewOfFile(data);
-
-free_mapping:
-	CloseHandle(mapping);
-free_handle:
-	CloseHandle(file);
 }
 
 static void *parse_setup(void *arg)
@@ -569,7 +510,6 @@ static int probe_fonts(unsigned n, ...)
 		float pt = va_arg(ap, double);
 		const char *path = va_arg(ap, char *);
 
-		// TODO load
 		printf("try load type %u @ %.2fpt at \"%s\"\n", type, pt, path);
 
 		TTF_Font *fnt = TTF_OpenFont(path, pt);
@@ -687,85 +627,8 @@ static void parse_debug_argv(int argc, char **argv)
 	}
 }
 
-typedef struct legacy {
-	HANDLE oemEula;
-	HANDLE demoExe;
-	unsigned flags;
-
-	// TODO add other drs files
-	HANDLE drs;
-	HANDLE drs_mapping;
-	LPVOID drs_data;
-} Legacy;
-
-Legacy legacy = {
-	INVALID_HANDLE_VALUE,
-	INVALID_HANDLE_VALUE,
-	0,
-	INVALID_HANDLE_VALUE,
-	INVALID_HANDLE_VALUE,
-	NULL,
-};
-
-static HANDLE open_file_if_not_empty(const char *path, LONGLONG *fsize)
-{
-	HANDLE file = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-
-	if (file == INVALID_HANDLE_VALUE)
-		return file;
-
-	LARGE_INTEGER file_size;
-
-	if (!GetFileSizeEx(file, &file_size) || file_size.QuadPart == 0) {
-		CloseHandle(file);
-		return INVALID_HANDLE_VALUE;
-	}
-
-	if (fsize)
-		*fsize = file_size.QuadPart;
-
-	return file;
-}
-
-static void Legacy_probe_files(Legacy *l)
-{
-	// Only official install will have an EULA
-	// FIXME use SHGetKnownFolderPath FOLDERID_ProgramFiles
-	// FIXME allow user to specify custom path(s) in config.ini
-	HANDLE file = open_file_if_not_empty("C:\\Program Files (x86)\\Microsoft Games\\Age of Empires\\EULA.RTF", NULL);
-	if (file != INVALID_HANDLE_VALUE) {
-		l->oemEula = file;
-		l->flags |= LF_OEM;
-	}
-
-	file = open_file_if_not_empty("MSAoE.exe", NULL);
-	if (file != INVALID_HANDLE_VALUE) {
-		l->demoExe = file;
-		l->flags |= LF_TRIAL;
-	}
-}
-
-static void close_handles(unsigned n, /* handle0, handle1, */...)
-{
-	va_list ap;
-	va_start(ap, n);
-
-	for (unsigned i = 0; i < n; ++i) {
-		HANDLE h = va_arg(ap, HANDLE);
-		if (h != INVALID_HANDLE_VALUE)
-			CloseHandle(h);
-	}
-
-	va_end(ap);
-}
-
-static void Legacy_free(Legacy *l)
-{
-	if (l->drs_data)
-		UnmapViewOfFile(l->drs_data);
-
-	close_handles(4, l->demoExe, l->oemEula, l->drs, l->drs_mapping);
-}
+extern HANDLE open_file_if_not_empty(const char *path, LONGLONG *fsize);
+extern void close_handles(unsigned n, ...);
 
 typedef struct str {
 	char *data;
@@ -850,66 +713,24 @@ static void win_find_local_ini(void)
 	Str_free(&s);
 }
 
-// TODO currently this method can only be called once
-// FIXME ensure it can be called again
-static void Legacy_parse_oem(Legacy *legacy)
-{
-	LONGLONG file_size;
-	// TODO determine path using SH known folder shizzle
-	HANDLE file = open_file_if_not_empty("C:\\Program Files (x86)\\Microsoft Games\\Age of Empires\\data\\Interfac.drs", &file_size);
+extern void Legacy_load_cb(Legacy *l, Uint32 custom_event);
 
-	if (file == INVALID_HANDLE_VALUE)
-		return;
-
-	HANDLE mapping = CreateFileMapping(file, NULL, PAGE_READONLY, 0, 0, NULL);
-	if (!mapping)
-		goto free;
-
-	LPVOID data = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, file_size);
-	if (!data)
-		goto free_mapping;
-
-	Assets_init(data, file_size); // FIXME extract this so this method can be called again
-
-	if (!Assets_load(kMenu_main_menu))
-		fprintf(stderr, "failed to load main menu\n");
-
-	legacy->drs = file;
-	legacy->drs_mapping = mapping;
-	return;
-
-free_mapping:
-	CloseHandle(mapping);
-free:
-	CloseHandle(file);
-}
-
-static void *fun(void *arg)
+static void *t_legacy_load(void *arg)
 {
 	printf("%s: stub: arg=%p\n", __func__, arg);
 	Legacy *l = arg;
 
-	if (l->flags & LF_OEM) {
-		// TODO read original game
-		Legacy_parse_oem(l);
-
-		SDL_Event ev = { 0 };
-		ev.type = custom_event;
-		ev.user.code = 0; // TODO no hardcoded user.code
-		SDL_PushEvent(&ev);
-	}
-
-	if (l->flags & LF_TRIAL) {
-		// TODO read MSAoE
-	}
+	Legacy_load_cb(l, custom_event);
 
 	return NULL;
 }
 
+extern Legacy *legacy;
+
 static void globals_cleanup(void)
 {
 	Assets_free();
-	Legacy_free(&legacy);
+	Legacy_free(legacy);
 	Str_free(&ini_path);
 }
 
@@ -918,9 +739,8 @@ int main(int argc, char **argv)
 	win_find_local_ini();
 
 	CachedText_init(&txt_setup); // TODO refactor into font cache
-	Legacy_probe_files(&legacy);
-
-	printf("legacy flags: 0x%X\n", legacy.flags);
+	unsigned loaded = Legacy_probe_files(legacy);
+	printf("legacy flags: 0x%X\n", loaded);
 
 	if (!SDL_Init(SDL_INIT_VIDEO)) {
 		show_error("SDL_Init failed", SDL_GetError());
@@ -968,7 +788,7 @@ int main(int argc, char **argv)
 	display(gfx);
 
 	custom_event = SDL_RegisterEvents(1);
-	struct async_task *t = async_start(fun, &legacy);
+	struct async_task *t = async_start(t_legacy_load, legacy);
 
 	for (int running = 1; running;) {
 		SDL_Event event;

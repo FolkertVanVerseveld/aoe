@@ -3,45 +3,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-/** Always try to copy with left and right padding, returns empty mv on failure. */
-static MemView MemView_dup(const MemView *mv, size_t left, size_t right)
-{
-	// TODO check overflow
-	MemView dup = { NULL, 0 };
-	size_t need = left + mv->size + right;
-	// XXX no idea if this overflow check is optimized away, better than nothing I guess..
-	if (need < mv->size)
-		return dup;
-
-	void *ptr;
-	if (!need || !(ptr = malloc(need)))
-		return dup;
-
-	const unsigned char *dst = ptr, *from = mv->data;
-
-	if (left)  memset(dst, 0, left);
-	if (true)  memcpy(dst + left, from, mv->size);
-	if (right) memset(dst + left + mv->size, 0, right);
-
-	dup.data = ptr;
-	dup.size = need;
-
-	return dup;
-}
-
-/** Copies mv and appends '\0' to make it C string friendly, returns empty mv on failure. */
-static MemView MemView_dup_cstr(const MemView *mv)
-{
-	MemView dup = MemView_dup(mv, 0, 1);
-	if (!dup.size)
-		return dup;
-
-	char *ptr = dup.data;
-	ptr[dup.size - 1] = '\0';
-
-	return dup;
-}
-
 static void LegacyBackground_init(LegacyBackground *bkg)
 {
 	bkg->kv_data = (MemView){ NULL, 0 };
@@ -51,6 +12,24 @@ static void LegacyBackground_init(LegacyBackground *bkg)
 		bkg->surf[i] = NULL;
 		bkg->tex[i] = NULL;
 	}
+}
+
+void LegacyBackground_free(LegacyBackground *bkg)
+{
+	if (!bkg)
+		return;
+
+	MemView_free(&bkg->kv_data);
+
+	for (unsigned i = 0; i < 3; ++i) {
+		SDL_Surface *surf = bkg->surf[i];
+		SDL_Texture *tex = bkg->tex[i];
+
+		if (surf) SDL_DestroySurface(surf);
+		if (tex ) SDL_DestroyTexture(tex);
+	}
+
+	free(bkg);
 }
 
 // TODO check memleaks
@@ -72,21 +51,17 @@ bool load_bkg(const DRS *drs, LegacyRes *res)
 	unsigned bevel_col[6], text_col[6], focus_col[6], state_col[6];
 
 	LegacyBackground *bkg;
-	if (!(bkg = malloc(sizeof *bkg))) {
-		LegacyRes_invalidate(res);
-		return false;
-	}
+	if (!(bkg = malloc(sizeof *bkg)))
+		goto fail_res;
 
 	LegacyBackground_init(bkg);
 	res->data.background = bkg;
 
-	MemView mv_bkg = MemView_dup_cstr(&res->mv);
-	if (!mv_bkg.size) {
-		LegacyRes_invalidate(res);
-		return false;
-	}
+	bkg->kv_data = MemView_dup_cstr(&res->mv);
+	if (!bkg->kv_data.size)
+		goto fail_bkg;
 
-	const char *bkg_data = mv_bkg.data;
+	const char *bkg_data = bkg->kv_data.data;
 	int items = sscanf(bkg_data,
 		"background1_files %15s none %d -1\n"
 		"background2_files %15s none %d -1\n"
@@ -118,7 +93,7 @@ bool load_bkg(const DRS *drs, LegacyRes *res)
 		&state_col[3], &state_col[4], &state_col[5]);
 
 	if (items != 6 + 11 + 4 * 6)
-		return false;
+		goto fail_bkg;
 
 	if (id[1] < 0) id[1] = id[0];
 	if (id[2] < 0) id[2] = id[0];
@@ -129,16 +104,13 @@ bool load_bkg(const DRS *drs, LegacyRes *res)
 	good &= DRS_load(drs, &palette, kRT_palette, pal_id);
 
 	if (good) {
-		bkg->kv_data = mv_bkg;
-
+		// TODO extract all
 		good &= DRS_load(drs, &image, kRT_slp, id[0]);
 		if (good) {
 			bkg->mv[0] = image.mv;
 			bkg->surf[0] = LegacyRes_release_slp(&image, palette.data.pal);
 			bkg->tex[0] = NULL;
 		}
-
-		res->data.background = bkg;
 	}
 
 	// TODO apply ui_border
@@ -150,4 +122,12 @@ bool load_bkg(const DRS *drs, LegacyRes *res)
 		LegacyRes_invalidate(res);
 
 	return good;
+
+fail_bkg:
+	LegacyBackground_free(res);
+	res->data.background = NULL;
+fail_res:
+	LegacyRes_invalidate(res);
+
+	return false;
 }

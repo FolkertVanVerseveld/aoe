@@ -162,23 +162,7 @@ void DRS_free(DRS *drs)
 	free(drs);
 }
 
-static inline void LegacyBackground_free(LegacyBackground *bkg)
-{
-	if (!bkg)
-		return;
-
-	MemView_free(&bkg->kv_data);
-
-	for (unsigned i = 0; i < 3; ++i) {
-		SDL_Surface *surf = bkg->surf[i];
-		SDL_Texture *tex = bkg->tex[i];
-
-		if (surf) SDL_DestroySurface(surf);
-		if (tex ) SDL_DestroyTexture(tex);
-	}
-
-	free(bkg);
-}
+extern void LegacyBackground_free(LegacyBackground *bkg);
 
 void LegacyRes_free(LegacyRes *res)
 {
@@ -240,6 +224,7 @@ static bool load_pal(LegacyRes *res)
 	SDL_Palette *pal;
 
 	unsigned lines = 256;
+	MemView mv_pal = MemView_dup_cstr(&res->mv);
 	MemView sv = MemView_right(&res->mv, strlen(JASC_PAL));
 	if (!sv.size || !(pal = SDL_CreatePalette(lines)))
 		goto fail;
