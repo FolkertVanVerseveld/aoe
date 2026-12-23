@@ -1,7 +1,6 @@
 #include "mem.h"
 
 #include <stdlib.h>
-#include <stdbool.h>
 #include <string.h>
 
 /** Always try to copy with left and right padding, returns empty mv on failure. */
@@ -21,7 +20,7 @@ MemView MemView_dup(const MemView *mv, size_t left, size_t right)
 	const unsigned char *dst = ptr, *from = mv->data;
 
 	if (left)  memset(dst, 0, left);
-	if (true)  memcpy(dst + left, from, mv->size);
+	if (1)     memcpy(dst + left, from, mv->size);
 	if (right) memset(dst + left + mv->size, 0, right);
 
 	dup.data = ptr;

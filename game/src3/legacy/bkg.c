@@ -10,7 +10,6 @@ static void LegacyBackground_init(LegacyBackground *bkg)
 	for (unsigned i = 0; i < 3; ++i) {
 		bkg->mv[i] = (MemView){ NULL, 0 }; // not strictly necessary, just in case
 		bkg->surf[i] = NULL;
-		bkg->tex[i] = NULL;
 	}
 }
 
@@ -23,10 +22,7 @@ void LegacyBackground_free(LegacyBackground *bkg)
 
 	for (unsigned i = 0; i < 3; ++i) {
 		SDL_Surface *surf = bkg->surf[i];
-		SDL_Texture *tex = bkg->tex[i];
-
 		if (surf) SDL_DestroySurface(surf);
-		if (tex ) SDL_DestroyTexture(tex);
 	}
 
 	free(bkg);
@@ -104,12 +100,23 @@ bool load_bkg(const DRS *drs, LegacyRes *res)
 	good &= DRS_load(drs, &palette, kRT_palette, pal_id);
 
 	if (good) {
+		const SDL_Palette *pal = palette.data.pal;
+
+		// TODO extract for loop to function
+		for (unsigned i = 0; i < kBC_max_bevel; ++i) {
+			if ((int)bevel_col[i] >= pal->ncolors) {
+				good = false;
+				break;
+			}
+
+			bkg->bevel[i] = pal->colors[bevel_col[i]];
+		}
+
 		// TODO extract all
 		good &= DRS_load(drs, &image, kRT_slp, id[0]);
 		if (good) {
 			bkg->mv[0] = image.mv;
-			bkg->surf[0] = LegacyRes_release_slp(&image, palette.data.pal);
-			bkg->tex[0] = NULL;
+			bkg->surf[0] = LegacyRes_release_slp(&image, pal);
 		}
 	}
 

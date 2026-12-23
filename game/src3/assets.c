@@ -76,12 +76,17 @@ static void resource_set(Resource *res, unsigned type, ...)
 	switch (type) {
 		case kAT_background: {
 			SDL_Surface *surf = va_arg(ap, SDL_Surface*);
-			if (surf) {
-				resource_free(res);
-				res->data.bkg.image = surf;
-				res->data.bkg.tex = NULL;
-				res->type = type;
-			}
+			if (!surf)
+				break;
+
+			resource_free(res);
+
+			SDL_Color *colors = va_arg(ap, SDL_Color*);
+			memcpy(res->data.bkg.bevel, colors, kBC_max_bevel * sizeof *colors);
+
+			res->data.bkg.image = surf;
+			res->data.bkg.tex = NULL;
+			res->type = type;
 			break;
 		}
 	}
@@ -100,8 +105,9 @@ bool Assets_load(unsigned menu)
 		found &= DRS_load(drs_interface, &res, kRT_background, kDrs_bkg_main_menu);
 		if (found) {
 			// TODO extract
-			SDL_Surface *surf = LegacyRes_release_background(&res);
-			resource_set(&res_background, kAT_background, surf);
+			SDL_Color bevel[kBC_max_bevel];
+			SDL_Surface *surf = LegacyRes_release_background(&res, bevel);
+			resource_set(&res_background, kAT_background, surf, bevel);
 		}
 		found &= DRS_load(drs_interface, &res, kRT_palette, kDrs_pal_default);
 		LegacyRes_free(&res);

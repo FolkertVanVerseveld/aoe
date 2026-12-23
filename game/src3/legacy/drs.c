@@ -193,7 +193,7 @@ SDL_Surface *LegacyRes_release_slp(LegacyRes *res, const SDL_Palette *pal)
 	return surf;
 }
 
-SDL_Surface *LegacyRes_release_background(LegacyRes *res)
+SDL_Surface *LegacyRes_release_background(LegacyRes *res, SDL_Color bevel[kBC_max_bevel])
 {
 	if (res->type != kRT_background)
 		return NULL;
@@ -207,6 +207,9 @@ SDL_Surface *LegacyRes_release_background(LegacyRes *res)
 
 	SDL_Surface *surf = bkg->surf[0];
 	bkg->surf[0] = NULL;
+
+	if (bevel)
+		memcpy(bevel, bkg->bevel, sizeof bkg->bevel);
 
 	LegacyRes_free(res);
 	return surf;

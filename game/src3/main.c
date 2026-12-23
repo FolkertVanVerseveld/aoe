@@ -53,7 +53,7 @@ static void logs(const char *file, unsigned line, const char *str)
 	fprintf(stderr, "%s:%u: %s\n", file, line, str);
 }
 
-SDL_Renderer *gfx = NULL;
+SDL_MyContext sdl_ctx = SDL_MYCTX_INIT;
 
 struct cached_text {
 	const char *str;
@@ -66,6 +66,7 @@ struct cached_text {
 struct cached_text txt_setup;
 unsigned old_menu_state = 0;
 
+ResourceBackground *bkg = NULL;
 // TODO move this into image cache
 SDL_Texture *tex_background = NULL;
 
@@ -75,8 +76,7 @@ static void display(SDL_Renderer *gfx)
 		printf("menu changed: %u -> %u\n", old_menu_state, menu_state);
 		old_menu_state = menu_state;
 
-		ResourceBackground *bkg = Background_get(gfx, menu_state);
-		if (bkg)
+		if ((bkg = Background_get(gfx, menu_state)) != NULL)
 			tex_background = bkg->tex;
 	}
 
@@ -85,6 +85,9 @@ static void display(SDL_Renderer *gfx)
 		SDL_FRect dst = { 0 };
 		SDL_GetTextureSize(tex_background, &dst.w, &dst.h);
 		SDL_RenderTexture(gfx, tex_background, NULL, &dst);
+
+		DrawBorder(dst, bkg->bevel);
+
 		SDL_RenderPresent(gfx);
 		return;
 	}
@@ -102,11 +105,12 @@ static void display(SDL_Renderer *gfx)
 	SDL_RenderPresent(gfx);
 }
 
-static void toggle_fullscreen(SDL_Window *win, SDL_Renderer *gfx)
+static void toggle_fullscreen(SDL_MyContext *ctx)
 {
+	SDL_Window *win = ctx->win;
 	Uint64 v = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN;
 	SDL_SetWindowFullscreen(win, v == 0);
-	display(gfx);
+	display(ctx->gfx);
 }
 
 static void mz_memread(struct mz *m, LPVOID data)
@@ -259,24 +263,40 @@ static int setup_menu_event_process(SDL_Event event)
 	return 1;
 }
 
-static void SDL_ResizeWindow(SDL_Window *win, int w, int h)
+static bool ResizeWindow(SDL_MyContext *ctx, int w, int h)
 {
-	int x, y, wp, hp; // width prev, height prev
+	int x, y, wp, hp;
+	SDL_Window *win = ctx->win;
 
-	if (!SDL_GetWindowSize(win, &wp, &hp))
-		return;
+	if (!win || !SDL_GetWindowSize(win, &wp, &hp))
+		return false;
 
 	if (!SDL_GetWindowPosition(win, &x, &y))
 		x = y = 0;
+
+	float scale = ctx->scale;
+	SDL_DisplayID id = SDL_GetDisplayForWindow(win);
+	if (id || (id = SDL_GetPrimaryDisplay()) != 0) {
+		float s = SDL_GetDisplayContentScale(id);
+		if (s >= MIN_CONTENT_SCALE)
+			scale = s;
+	}
+
+	int rw = w, rh = h;
+	w = (int)(scale * w);
+	h = (int)(scale * h);
 
 	int dw = w - wp, dh = h - hp;
 
 	SDL_SetWindowSize(win, w, h);
 	SDL_SetWindowPosition(win, x - dw / 2, y - dh / 2);
-	SDL_SetRenderLogicalPresentation(gfx, w, h, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+	SDL_SetRenderLogicalPresentation(ctx->gfx, rw, rh, ctx->rmode);
+
+	ctx->scale = scale;
+	return true;
 }
 
-static int event_process_high_prio(SDL_Window *win, SDL_Event event, int *running)
+static int event_process_high_prio(SDL_MyContext *ctx, SDL_Event event, int *running)
 {
 	const struct MenuInfo *mi = &menu_infos[menu_state];
 
@@ -286,7 +306,7 @@ static int event_process_high_prio(SDL_Window *win, SDL_Event event, int *runnin
 		return 1;
 	case SDL_EVENT_KEY_UP:
 		if (event.key.scancode == SDL_SCANCODE_F11 && (mi->options & MO_TOGGLE_FULLSCREEN))
-			toggle_fullscreen(win, gfx);
+			toggle_fullscreen(ctx);
 
 		break;
 	}
@@ -294,7 +314,7 @@ static int event_process_high_prio(SDL_Window *win, SDL_Event event, int *runnin
 	return 0; // not processed
 }
 
-static void handle_custom_event(SDL_Window *win, SDL_Renderer *gfx, Sint32 code)
+static void handle_custom_event(SDL_MyContext *ctx, Sint32 code)
 {
 	printf("custom event: user code: %d\n", code);
 	if (code != 0)
@@ -305,10 +325,10 @@ static void handle_custom_event(SDL_Window *win, SDL_Renderer *gfx, Sint32 code)
 	const struct MenuInfo *mi = &menu_infos[menu_state];
 
 	if (!(mi->options & MO_TOGGLE_FULLSCREEN))
-		SDL_SetWindowFullscreen(win, 0);
+		SDL_SetWindowFullscreen(ctx->win, 0);
 
-	SDL_ResizeWindow(win, mi->width, mi->height);
-	display(gfx);
+	ResizeWindow(ctx, mi->width, mi->height);
+	display(ctx->gfx);
 }
 
 long ftell_to_end(FILE *stream)
@@ -424,7 +444,7 @@ static bool CachedText_Reload(struct cached_text *txt, unsigned fnt_type, const 
 	if (!surf)
 		return false;
 
-	SDL_Texture *tex = SDL_CreateTextureFromSurface(gfx, surf);
+	SDL_Texture *tex = SDL_CreateTextureFromSurface(sdl_ctx.gfx, surf);
 	if (!tex)
 		goto free_surf;
 
@@ -532,6 +552,8 @@ static int probe_fonts(unsigned n, ...)
 
 static bool WaitForUserToChooseFont(void)
 {
+	SDL_Renderer *gfx = sdl_ctx.gfx;
+
 	SDL_SetRenderDrawColor(gfx, 255, 255, 255, SDL_ALPHA_OPAQUE);
 	SDL_RenderClear(gfx);
 
@@ -734,6 +756,56 @@ static void globals_cleanup(void)
 	Str_free(&ini_path);
 }
 
+static bool SDL_MyCreateWindow(SDL_MyContext *ctx, const char *title, int w, int h, SDL_WindowFlags flags, int rw, int rh, SDL_RendererLogicalPresentation rmode, int vsync)
+{
+	SDL_DisplayID id = SDL_GetPrimaryDisplay();
+	float scale = DEFAULT_CONTENT_SCALE;
+
+	if (id) {
+		float s = SDL_GetDisplayContentScale(id);
+		if (s >= MIN_CONTENT_SCALE)
+			scale = s;
+	}
+
+	w = (int)(scale * w);
+	h = (int)(scale * h);
+
+	SDL_Window *win = SDL_CreateWindow(title, w, h, flags);
+	if (!win)
+		goto fail_win;
+
+	SDL_Renderer *gfx = SDL_CreateRenderer(win, "software");
+	if (!gfx)
+		goto fail_gfx;
+
+	if (!SDL_SetRenderVSync(gfx, vsync))
+		fprintf(stderr, "Cannot change vsync: %s\n", SDL_GetError());
+
+	SDL_SetRenderLogicalPresentation(gfx, rw, rh, rmode);
+
+	ctx->win = win;
+	ctx->gfx = gfx;
+	ctx->flags = flags;
+	ctx->rw = rw;
+	ctx->rh = rh;
+	ctx->rmode = rmode;
+	ctx->vsync = vsync;
+	ctx->scale = scale;
+
+	return true;
+
+fail_gfx:
+	SDL_DestroyWindow(win);
+fail_win:
+	return false;
+}
+
+static void SDL_DestroyMyContext(SDL_MyContext *ctx)
+{
+	SDL_DestroyRenderer(ctx->gfx);
+	SDL_DestroyWindow(ctx->win);
+}
+
 int main(int argc, char **argv)
 {
 	win_find_local_ini();
@@ -748,26 +820,12 @@ int main(int argc, char **argv)
 	}
 
 	int ret = 1;
-	SDL_Window *win = SDL_CreateWindow("Open Age of Empires Remake SDL3", SETUP_WIDTH, SETUP_HEIGHT, 0);
-	
-	if (!win) {
-		show_error("SDL_CreateWindow failed", SDL_GetError());
-		goto fail;
-	}
-
 	parse_debug_argv(argc, argv);
 
-	gfx = SDL_CreateRenderer(win, "software");
-	if (!gfx) {
-		show_error("SDL_CreateRenderer failed", SDL_GetError());
-		goto fail;
+	if (!SDL_MyCreateWindow(&sdl_ctx, "Open Age of Empires Remake SDL3", SETUP_WIDTH, SETUP_HEIGHT, 0, SETUP_WIDTH, SETUP_HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX, 1)) {
+		show_error("SDL_MyCreateWindow failed", SDL_GetError());
+		goto fail_ctx;
 	}
-
-	if (!SDL_SetRenderVSync(gfx, 1))
-		// log and ignore as the game would still work, just looks uglier
-		fprintf(stderr, "Cannot change vsync: %s\n", SDL_GetError());
-
-	SDL_SetRenderLogicalPresentation(gfx, SETUP_WIDTH, SETUP_HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX);
 
 	if (!TTF_Init()) {
 		show_error("TTF_Init failed", SDL_GetError());
@@ -785,7 +843,7 @@ int main(int argc, char **argv)
 		goto fail_probe;
 	}
 
-	display(gfx);
+	display(sdl_ctx.gfx);
 
 	custom_event = SDL_RegisterEvents(1);
 	struct async_task *t = async_start(t_legacy_load, legacy);
@@ -794,13 +852,13 @@ int main(int argc, char **argv)
 		SDL_Event event;
 		SDL_WaitEvent(&event);
 
-		if (event_process_high_prio(win, event, &running))
+		if (event_process_high_prio(&sdl_ctx, event, &running))
 			continue;
 
 		switch (event.type) {
 		default:
 			if (event.type == custom_event) {
-				handle_custom_event(win, gfx, event.user.code);
+				handle_custom_event(&sdl_ctx, event.user.code);
 			} else {
 				const struct MenuInfo *mi = &menu_infos[menu_state];
 				if (mi->event_process)
@@ -820,11 +878,8 @@ int main(int argc, char **argv)
 fail_probe:
 	TTF_Quit();
 fail:
-	if (gfx)
-		SDL_DestroyRenderer(gfx);
-	if (win)
-		SDL_DestroyWindow(win);
-
+	SDL_DestroyMyContext(&sdl_ctx);
+fail_ctx:
 	SDL_Quit();
 	globals_cleanup();
 

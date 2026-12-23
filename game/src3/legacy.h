@@ -7,6 +7,7 @@
 
 #include "mem.h"
 #include "legacy/drs_ids.h"
+#include "limits.h"
 
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_surface.h>
@@ -32,11 +33,11 @@ enum resource_type {
 };
 
 typedef struct legacy_background {
-	MemView mv[3];
+	MemView mv[kBC_max_sizes];
 	MemView kv_data; // plain text description from drs_item
 	// cached versions of mv data
-	SDL_Surface *surf[3];
-	SDL_Texture *tex[3];
+	SDL_Surface *surf[kBC_max_sizes];
+	SDL_Color bevel[kBC_max_bevel];
 } LegacyBackground;
 
 typedef struct legacy_resource {
@@ -65,7 +66,7 @@ void LegacyRes_free(LegacyRes*);
 SDL_Surface *LegacyRes_release_slp(LegacyRes*, const SDL_Palette*);
 
 // TODO change return type
-SDL_Surface *LegacyRes_release_background(LegacyRes*);
+SDL_Surface *LegacyRes_release_background(LegacyRes*, SDL_Color bevel[kBC_max_bevel]);
 
 // TODO consider change loading to set of DRS to support cross DRS references
 //      (verify that should not be needed for legacy code)

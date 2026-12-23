@@ -7,6 +7,8 @@
 #include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_render.h>
 
+#include "limits.h"
+
 enum asset_type {
 	kAT_unknown,
 	kAT_background,
@@ -15,6 +17,7 @@ enum asset_type {
 typedef struct resource_background {
 	SDL_Surface *image;
 	SDL_Texture *tex;
+	SDL_Color bevel[kBC_max_bevel];
 } ResourceBackground;
 
 typedef struct resource {
