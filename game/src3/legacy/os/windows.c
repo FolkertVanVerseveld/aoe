@@ -22,6 +22,7 @@ typedef struct mapped_file {
 struct legacy {
 	HANDLE oemEula;
 	MappedFile demoExe;
+	MappedFile lc_dll; // localisation strings
 	unsigned flags;
 
 	// TODO add other drs files
@@ -31,10 +32,9 @@ struct legacy {
 Legacy legacy_win = {
 	INVALID_HANDLE_VALUE,
 	MAPPED_FILE_INIT,
+	MAPPED_FILE_INIT,
 	0,
-	INVALID_HANDLE_VALUE,
-	INVALID_HANDLE_VALUE,
-	NULL,
+	MAPPED_FILE_INIT,
 };
 
 Legacy *legacy = &legacy_win;
@@ -117,12 +117,14 @@ fail_mapping:
 	return false;
 }
 
+#define OEM_PATH "C:\\Program Files (x86)\\Microsoft Games\\Age of Empires"
+
 unsigned Legacy_probe_files(Legacy *l)
 {
 	// Only official install will have an EULA
 	// FIXME use SHGetKnownFolderPath FOLDERID_ProgramFiles
 	// FIXME allow user to specify custom path(s) in config.ini
-	HANDLE file = open_file_if_not_empty("C:\\Program Files (x86)\\Microsoft Games\\Age of Empires\\EULA.RTF", NULL);
+	HANDLE file = open_file_if_not_empty(OEM_PATH "\\EULA.RTF", NULL);
 	if (file != INVALID_HANDLE_VALUE) {
 		l->oemEula = file;
 		l->flags |= LF_OEM;

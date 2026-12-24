@@ -1,16 +1,19 @@
 #ifndef AOE_UI_H
 #define AOE_UI_H 1
 
+// NOTE UI draw routines reside in gfx.h to ease headless builds
+
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_video.h>
 #include <SDL3/SDL_events.h>
 
-#include "gfx.h"
+#include "limits.h"
+#include "font_cache.h"
 
 #define SDL_MYCTX_INIT {NULL, NULL, 0, 0, 0, 0}
 
-#define MIN_CONTENT_SCALE     0.2f
-#define DEFAULT_CONTENT_SCALE 1.0f
+#define MIN_CONTENT_SCALE      0.2f
+#define DEFAULT_CONTENT_SCALE  1.0f
 
 typedef struct sdl_my_context {
 	SDL_Window *win;
@@ -37,14 +40,36 @@ typedef struct menu_info {
 	int (*event_process)(SDL_Event);
 } MenuInfo;
 
-typedef struct ui_border {
-	SDL_Color col[kBC_max_bevel];
-	SDL_Rect bnds;
-} UI_Border;
+typedef struct ui_text {
+	float x, y;
+	enum FontId fntId;
+	enum MessageId msgId;
+} UI_Text;
 
-extern UI_Border fullscreen_border;
+typedef struct ui_button {
+	SDL_Rect border;
+	UI_Text text;
+} UI_Button;
+
+enum ui_object_type {
+	kOT_unknown,
+	kOT_text,
+	kOT_button, // TODO implement
+};
+
+// TODO use
+typedef struct ui_object {
+	unsigned type;
+	union ui_data {
+		UI_Text txt;
+		UI_Button btn;
+	} data;
+} UI_Object;
+
 extern SDL_MyContext sdl_ctx;
 
 extern enum MenuState menu_state;
+
+void UI_Button_reshape(UI_Button *btn, int padding, int halign, int valign);
 
 #endif

@@ -9,6 +9,7 @@
 #include "async.h"
 #include "ui.h"
 #include "legacy.h"
+#include "gfx.h"
 
 #define SETUP_WIDTH  270
 #define SETUP_HEIGHT 120
@@ -23,6 +24,17 @@ enum MenuState menu_state;
 
 static int setup_menu_event_process(SDL_Event);
 
+UI_Text ui_test = {
+	.x = 170, .y = 178, // x=[170,470) y=[178,218)
+	.fntId = kFT_ui_medium,
+	.msgId = kMsg_quit,
+};
+
+UI_Button ui_button = {
+	.border = { .x = 170, .y = 178, .w = 470 - 170, .h = 218 - 178 },
+	.text = { .x = 170, .y = 178, .fntId = kFT_ui_medium, .msgId = kMsg_quit },
+};
+
 MenuInfo menu_infos[] = {
 	{SETUP_WIDTH, SETUP_HEIGHT},
 	{SETUP_MENU_WIDTH, SETUP_MENU_HEIGHT, 0, setup_menu_event_process},
@@ -34,7 +46,7 @@ MenuInfo menu_infos[] = {
 };
 
 SDL_MyContext sdl_ctx = SDL_MYCTX_INIT;
-static FontCache fonts;
+FontCache fonts;
 unsigned old_menu_state = 0;
 
 ResourceBackground *bkg = NULL;
@@ -58,6 +70,15 @@ static void display(SDL_Renderer *gfx)
 		SDL_RenderTexture(gfx, tex_background, NULL, &dst);
 
 		DrawBorder(dst, bkg->bevel);
+
+		const MenuInfo *mi = &menu_infos[menu_state];
+		float x = (mi->width - fonts.messages[kMsg_title].w) * 0.5f;
+		float y = 38.0f / 768.0f * mi->height;
+		FontCache_draw(&fonts, gfx, kMsg_title, x, y);
+
+		//Draw_UI_Text(&ui_test);
+		UI_Button_reshape(&ui_button, 2 * 3, 0, 0);
+		Draw_UI_Button(&ui_button, bkg->bevel);
 
 		SDL_RenderPresent(gfx);
 		return;
@@ -84,8 +105,11 @@ Uint32 custom_event;
 
 /** Localised errors grouped by key pair values. If value is NULL, identical to key. */
 static const char *lc_tbl[] = {
-	"MSAoE.exe not found", NULL,
+	"???", NULL, // Congratulations, you found missingno!
+	//"MSAoE.exe not found", NULL,
 	"Starting setup", "Setup is initializing. This may take a few minutes",
+	"Age of Empires", NULL,
+	"Quit", "Exit",
 };
 
 static inline bool streq(const char *s1, const char *s2)
@@ -94,7 +118,7 @@ static inline bool streq(const char *s1, const char *s2)
 }
 
 /** Try to localise string. Returns key if nothing found. */
-static const char *lc_str(const char *key)
+const char *lc_str(const char *key)
 {
 	unsigned argc = ARRAY_SIZE(lc_tbl);
 	const char **argv = lc_tbl;
@@ -107,6 +131,16 @@ static const char *lc_str(const char *key)
 	}
 
 	return key;
+}
+
+const char *lc_id(enum MessageId id) {
+	unsigned argc = ARRAY_SIZE(lc_tbl), idx = (unsigned)id * 2;
+
+	if (idx >= argc)
+		idx = 0;
+
+	const char *val = lc_tbl[idx + 1];
+	return val ? val : lc_tbl[idx];
 }
 
 static int setup_menu_event_process(SDL_Event event)
@@ -199,12 +233,18 @@ static void handle_custom_event(SDL_MyContext *ctx, Sint32 code)
 	display(ctx->gfx);
 }
 
+static inline bool SetColor(SDL_Color col)
+{
+	SDL_Renderer *gfx = sdl_ctx.gfx;
+	return SDL_SetRenderDrawColor(gfx, col.r, col.g, col.b, col.a);
+}
+
 static bool WaitForUserToChooseFont(void)
 {
 	SDL_Renderer *gfx = sdl_ctx.gfx;
-	SDL_SetRenderDrawColor(gfx, 255, 255, 255, SDL_ALPHA_OPAQUE);
+	SetColor((SDL_Color){ 255, 255, 255, SDL_ALPHA_OPAQUE });
 	SDL_RenderClear(gfx);
-	SDL_SetRenderDrawColor(gfx, 0, 0, 0, SDL_ALPHA_OPAQUE);
+	SetColor((SDL_Color){0, 0, 0, SDL_ALPHA_OPAQUE });
 	SDL_RenderDebugText(gfx, 16, 16, "No user fonts found.");
 	SDL_RenderDebugText(gfx, 16, 28, "Click anywhere to choose one.");
 	SDL_RenderPresent(gfx);
@@ -276,6 +316,9 @@ static bool SDL_MyCreateWindow(SDL_MyContext *ctx, const char *title, int w, int
 	if (!gfx)
 		goto fail_gfx;
 
+	if (!SDL_SetRenderDrawBlendMode(gfx, SDL_BLENDMODE_BLEND))
+		goto fail_blend;
+
 	if (!SDL_SetRenderVSync(gfx, vsync))
 		fprintf(stderr, "Cannot change vsync: %s\n", SDL_GetError());
 
@@ -292,6 +335,8 @@ static bool SDL_MyCreateWindow(SDL_MyContext *ctx, const char *title, int w, int
 
 	return true;
 
+fail_blend:
+	SDL_DestroyRenderer(gfx);
 fail_gfx:
 	SDL_DestroyWindow(win);
 fail_win:
@@ -350,7 +395,9 @@ int main(int argc, char **argv)
 		goto fail_probe;
 
 	SDL_Color black = { 0, 0, 0, SDL_ALPHA_OPAQUE };
-	if (!FontCache_set(&fonts, sdl_ctx.gfx, kMsg_setup, kFT_ui_small, lc_str("Starting setup"), black, SETUP_WIDTH - 68))
+	SDL_Color white = { 255, 255, 255, 255 };
+	enum FontId title_font = fonts.fonts[kFT_ui_medium] ? kFT_ui_medium : kFT_ui_small;
+	if (!FontCache_set(&fonts, sdl_ctx.gfx, kMsg_setup, kFT_ui_small, lc_str("Starting setup"), black, SETUP_WIDTH - 68, NULL))
 	{
 		show_error("Cannot render text", SDL_GetError());
 		goto fail_probe;

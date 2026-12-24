@@ -19,7 +19,7 @@ static inline void fc_set_msg(FontCache *fc, enum MessageId id, SDL_Texture *tex
 	fc->messages[id].h = surface->h;
 }
 
-bool FontCache_set(FontCache *cache, SDL_Renderer *gfx, enum MessageId id, enum FontId font, const char *text, SDL_Color color, int wrap)
+bool FontCache_set(FontCache *cache, SDL_Renderer *gfx, enum MessageId id, enum FontId font, const char *text, SDL_Color color, int wrap, SDL_Rect *bnds)
 {
 	if ((unsigned)id >= kMsg_count || (unsigned)font >= kFT_count || !cache->fonts[font])
 		return SDL_SetError("Invalid message ID or unavailable font");
@@ -29,8 +29,14 @@ bool FontCache_set(FontCache *cache, SDL_Renderer *gfx, enum MessageId id, enum 
 		return false;
 
 	SDL_Texture *texture = SDL_CreateTextureFromSurface(gfx, surface);
-	if (texture)
+	if (texture) {
 		fc_set_msg(cache, id, texture, surface);
+		if (bnds) {
+			bnds->x = bnds->y = 0;
+			bnds->w = surface->w;
+			bnds->h = surface->h;
+		}
+	}
 	SDL_DestroySurface(surface);
 	return texture != NULL;
 }

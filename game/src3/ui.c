@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "gfx.h"
 
 #include <SDL3/SDL_render.h>
 
@@ -8,6 +9,17 @@ static inline bool SetColor(SDL_Color col)
 {
 	SDL_Renderer *gfx = sdl_ctx.gfx;
 	return SDL_SetRenderDrawColor(gfx, col.r, col.g, col.b, col.a);
+}
+
+bool FillRect(SDL_FRect bnds, SDL_Color col)
+{
+	SDL_Renderer *gfx = sdl_ctx.gfx;
+	return SetColor(col) && SDL_RenderFillRect(gfx, &bnds);
+}
+
+bool FillBorder(SDL_FRect bnds, SDL_Color bg, SDL_Color col[kBC_max_bevel])
+{
+	return FillRect(bnds, bg) && DrawBorder(bnds, col);
 }
 
 bool DrawBorder(SDL_FRect bnds, SDL_Color col[kBC_max_bevel])
@@ -22,9 +34,9 @@ bool DrawBorder(SDL_FRect bnds, SDL_Color col[kBC_max_bevel])
 	for (int i = 0, n = 3; i < n; ++i) {
 		int idx = inverted ? i + n : i;
 
-		int x0 = bnds.x + i, y0 = bnds.y + i;
-		int x1 = bnds.x + bnds.w - 1 - i;
-		int y1 = bnds.y + bnds.h - 1 - i;
+		float x0 = bnds.x + i, y0 = bnds.y + i;
+		float x1 = bnds.x + bnds.w - 1 - i;
+		float y1 = bnds.y + bnds.h - 1 - i;
 
 		SetColor(col[idx]);
 
@@ -35,9 +47,9 @@ bool DrawBorder(SDL_FRect bnds, SDL_Color col[kBC_max_bevel])
 	for (int i = 0, n = 3; i < n; ++i) {
 		int idx = (inverted ? n : 2 * n) - 1 - i;
 
-		int x0 = bnds.x + i, y0 = bnds.y + i;
-		int x1 = bnds.x + bnds.w - 1 - i;
-		int y1 = bnds.y + bnds.h - 1 - i;
+		float x0 = bnds.x + i, y0 = bnds.y + i;
+		float x1 = bnds.x + bnds.w - 1 - i;
+		float y1 = bnds.y + bnds.h - 1 - i;
 
 		SetColor(col[idx]);
 

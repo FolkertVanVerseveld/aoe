@@ -1,15 +1,14 @@
 #include "assets.h"
 #include "legacy.h"
 #include "ui.h"
+#include "font_cache.h"
+#include "locale.h"
 
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdarg.h>
 
 DRS *drs_interface;
-UI_Border fullscreen_border = {
-	.bnds = { 0, 0, 640, 480 }
-};
 
 Resource res_background = { kAT_unknown, { NULL } };
 
@@ -113,6 +112,12 @@ bool Assets_load(unsigned menu)
 		LegacyRes_free(&res);
 
 		printf("resources found: %s\n", found ? "yes" : "no");
+
+		if (found) {
+			enum FontId title_font = fonts.fonts[kFT_ui_medium] ? kFT_ui_medium : kFT_ui_small;
+			SDL_Color white = { 255, 255, 255, SDL_ALPHA_OPAQUE };
+			FontCache_set(&fonts, sdl_ctx.gfx, kMsg_quit, title_font, lc_str("Quit"), white, 0, NULL);
+		}
 		return found;
 	}
 
