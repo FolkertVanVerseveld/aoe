@@ -24,16 +24,24 @@ enum MenuState menu_state;
 
 static int setup_menu_event_process(SDL_Event);
 
-UI_Text ui_test = {
-	.x = 170, .y = 178, // x=[170,470) y=[178,218)
-	.fntId = kFT_ui_medium,
-	.msgId = kMsg_quit,
-};
+#define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 
 UI_Button ui_button = {
 	.border = { .x = 170, .y = 178, .w = 470 - 170, .h = 218 - 178 },
-	.text = { .x = 170, .y = 178, .fntId = kFT_ui_medium, .msgId = kMsg_quit },
+	.text = { .x = 170, .y = 178, .fntId = kFT_ui_medium, .msgId = kMsg_singleplayer },
 };
+
+UI_Button ui_button2 = {
+	.border = { .x = 170, .y = 378, .w = 470 - 170, .h = 418 - 378 },
+	.text = { .x = 170, .y = 378, .fntId = kFT_ui_medium, .msgId = kMsg_quit },
+};
+
+UI_Button *ui_btns[] = {
+	&ui_button,
+	&ui_button2,
+};
+
+UI_Group ui_group = { ui_btns, ARRAY_SIZE(ui_btns) };
 
 MenuInfo menu_infos[] = {
 	{SETUP_WIDTH, SETUP_HEIGHT},
@@ -76,9 +84,8 @@ static void display(SDL_Renderer *gfx)
 		float y = 38.0f / 768.0f * mi->height;
 		FontCache_draw(&fonts, gfx, kMsg_title, x, y);
 
-		//Draw_UI_Text(&ui_test);
-		UI_Button_reshape(&ui_button, 2 * 3, 0, 0);
-		Draw_UI_Button(&ui_button, bkg->bevel);
+		UI_Group_reshape(&ui_group, 0, 0);
+		Draw_UI_Group(&ui_group, bkg->bevel);
 
 		SDL_RenderPresent(gfx);
 		return;
@@ -101,8 +108,6 @@ static void toggle_fullscreen(SDL_MyContext *ctx)
 
 Uint32 custom_event;
 
-#define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
-
 /** Localised errors grouped by key pair values. If value is NULL, identical to key. */
 static const char *lc_tbl[] = {
 	"???", NULL, // Congratulations, you found missingno!
@@ -110,6 +115,7 @@ static const char *lc_tbl[] = {
 	"Starting setup", "Setup is initializing. This may take a few minutes",
 	"Age of Empires", NULL,
 	"Quit", "Exit",
+	"Single Player", NULL,
 };
 
 static inline bool streq(const char *s1, const char *s2)

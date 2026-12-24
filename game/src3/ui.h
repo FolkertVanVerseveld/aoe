@@ -51,6 +51,12 @@ typedef struct ui_button {
 	UI_Text text;
 } UI_Button;
 
+typedef struct ui_group {
+	UI_Button **btns; // TODO allow generic ui_object type
+	unsigned count;
+} UI_Group;
+
+// TODO use
 enum ui_object_type {
 	kOT_unknown,
 	kOT_text,
@@ -63,6 +69,7 @@ typedef struct ui_object {
 	union ui_data {
 		UI_Text txt;
 		UI_Button btn;
+		UI_Group group;
 	} data;
 } UI_Object;
 
@@ -71,5 +78,6 @@ extern SDL_MyContext sdl_ctx;
 extern enum MenuState menu_state;
 
 void UI_Button_reshape(UI_Button *btn, int padding, int halign, int valign);
+void UI_Group_reshape(UI_Group *group, int halign, int valign);
 
 #endif
