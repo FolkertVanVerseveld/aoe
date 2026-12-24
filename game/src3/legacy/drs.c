@@ -41,7 +41,7 @@ static inline void *MemView_memchr(const MemView *mv, int ch)
 	return mv->data ? memchr(mv->data, ch, mv->size) : NULL;
 }
 
-static int qsort_cmp_drs_item(const void *a, const void *b)
+static int cmp_drs_item(const void *a, const void *b)
 {
 	const struct drs_item *i1 = a, *i2 = b;
 	return i1->id == i2->id ? 0 : i1->id > i2->id ? 1 : -1;
@@ -142,7 +142,7 @@ DRS *DRS_open(const void *mem, size_t size)
 			}
 		}
 
-		qsort(d->items.data, d->items.count, sizeof(struct drs_item), qsort_cmp_drs_item);
+		qsort(d->items.data, d->items.count, sizeof(struct drs_item), cmp_drs_item);
 	}
 
 	return d;
@@ -266,7 +266,7 @@ bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id)
 	struct drs_item needle = { .id = id }, *item;
 	LegacyRes_init(res);
 
-	item = binary_search(&needle, drs->items.data, drs->items.count, sizeof(struct drs_item), qsort_cmp_drs_item);
+	item = binary_search(&needle, drs->items.data, drs->items.count, sizeof(struct drs_item), cmp_drs_item);
 	if (!item)
 		return false;
 

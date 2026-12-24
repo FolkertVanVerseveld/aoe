@@ -3,9 +3,12 @@
 #include "../../legacy.h"
 #include "../../ui.h"
 
+#include "../../os.h"
+#include <Windows.h>
+#include <stdio.h>
 #include <stdarg.h>
 
-#include <Windows.h>
+#include <commdlg.h>
 
 typedef struct mapped_file {
 	HANDLE file;
@@ -173,4 +176,57 @@ void Legacy_load_cb(Legacy *l, Uint32 custom_event)
 	return NULL;
 }
 
+void show_error(const char *title, const char *message)
+{
+	fprintf(stderr, "%s: %s\n", title, message);
+	MessageBoxA(NULL, message, title, MB_ICONERROR | MB_OK);
+}
+
+void os_probe_local_ini(void)
+{
+	const char *home = SDL_getenv("USERPROFILE");
+	char *path = NULL;
+	if (!home || SDL_asprintf(&path, "%s\\Documents\\My Games\\Age of Empires\\config.ini", home) < 0)
+		return;
+
+	FILE *file = fopen(path, "rb");
+	if (file)
+		fclose(file); // TODO parse ini
+	else
+		perror(path);
+	SDL_free(path);
+}
+
+bool probe_fonts(FontCache *cache)
+{
+	bool good = true;
+	
+	good &= FontCache_open(cache, kFT_copperplate, "C:\\Windows\\Fonts\\COPRGTL.TTF", 16.0f);
+	good &= FontCache_open(cache, kFT_ui_small, "C:\\Windows\\Fonts\\SSERIFE.FON", 10.0f);
+
+	return good;
+}
+
+bool os_choose_font(FontCache *cache)
+{
+	char path[4096] = { 0 };
+	OPENFILENAMEA dlg = { 0 };
+	dlg.lStructSize = sizeof(dlg);
+	dlg.lpstrFilter = "Font files (*.fon;*.ttf)\0*.fon;*.ttf\0";
+	dlg.nFilterIndex = 1;
+	dlg.lpstrFile = path;
+	dlg.nMaxFile = sizeof(path);
+	dlg.lpstrTitle = "Choose a font";
+	dlg.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+	if (!GetOpenFileNameA(&dlg)) {
+		if (CommDlgExtendedError())
+			show_error("Invalid font", "Cannot open the font selection dialog");
+		return false;
+	}
+	if (FontCache_open(cache, kFT_ui_small, path, 10.0f))
+		return true;
+	show_error("Invalid font", SDL_GetError());
+	return false;
+}
 #endif
