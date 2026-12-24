@@ -23,18 +23,14 @@ enum MenuState menu_state;
 
 static int setup_menu_event_process(SDL_Event);
 
-#define MO_TOGGLE_FULLSCREEN 1 // allow fullscreen mode
-
-typedef struct menu_info {
-	int width, height;
-	unsigned options;
-	int (*event_process)(SDL_Event);
-} MenuInfo;
-
 MenuInfo menu_infos[] = {
 	{SETUP_WIDTH, SETUP_HEIGHT},
 	{SETUP_MENU_WIDTH, SETUP_MENU_HEIGHT, 0, setup_menu_event_process},
-	{GAME_MIN_MENU_WIDTH, GAME_MIN_MENU_HEIGHT, MO_TOGGLE_FULLSCREEN, setup_menu_event_process},
+	{
+		GAME_MIN_MENU_WIDTH, GAME_MIN_MENU_HEIGHT,
+		MO_QUIT_ON_ESCAPE | MO_TOGGLE_FULLSCREEN,
+		setup_menu_event_process
+	},
 };
 
 SDL_MyContext sdl_ctx = SDL_MYCTX_INIT;
@@ -166,9 +162,20 @@ static int event_process_high_prio(SDL_MyContext *ctx, SDL_Event event, int *run
 		*running = 0;
 		return 1;
 	case SDL_EVENT_KEY_UP:
-		if (event.key.scancode == SDL_SCANCODE_F11 && (mi->options & MO_TOGGLE_FULLSCREEN))
-			toggle_fullscreen(ctx);
+		switch (event.key.scancode) {
+		case SDL_SCANCODE_F11:
+			if (mi->options & MO_TOGGLE_FULLSCREEN)
+				toggle_fullscreen(ctx);
 
+			return 1;
+		case SDL_SCANCODE_ESCAPE:
+			if (mi->options & MO_QUIT_ON_ESCAPE) {
+				SDL_Event ev = { 0 };
+				ev.type = SDL_EVENT_QUIT;
+				return SDL_PushEvent(&ev);
+			}
+			return 1;
+		}
 		break;
 	}
 
@@ -343,8 +350,8 @@ int main(int argc, char **argv)
 		goto fail_probe;
 
 	SDL_Color black = { 0, 0, 0, SDL_ALPHA_OPAQUE };
-	if (!FontCache_set(&fonts, sdl_ctx.gfx, kMsg_setup, kFT_ui_small,
-		lc_str("Starting setup"), black, SETUP_WIDTH - 68)) {
+	if (!FontCache_set(&fonts, sdl_ctx.gfx, kMsg_setup, kFT_ui_small, lc_str("Starting setup"), black, SETUP_WIDTH - 68))
+	{
 		show_error("Cannot render text", SDL_GetError());
 		goto fail_probe;
 	}

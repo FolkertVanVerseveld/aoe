@@ -3,10 +3,9 @@
 
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_video.h>
+#include <SDL3/SDL_events.h>
 
-#include <stdbool.h>
-
-#include "limits.h"
+#include "gfx.h"
 
 #define SDL_MYCTX_INIT {NULL, NULL, 0, 0, 0, 0}
 
@@ -29,6 +28,15 @@ enum MenuState {
 	kMenu_main_menu,
 };
 
+#define MO_QUIT_ON_ESCAPE    0x01 // stop running on ESC
+#define MO_TOGGLE_FULLSCREEN 0x02 // allow fullscreen mode
+
+typedef struct menu_info {
+	int width, height;
+	unsigned options;
+	int (*event_process)(SDL_Event);
+} MenuInfo;
+
 typedef struct ui_border {
 	SDL_Color col[kBC_max_bevel];
 	SDL_Rect bnds;
@@ -38,9 +46,5 @@ extern UI_Border fullscreen_border;
 extern SDL_MyContext sdl_ctx;
 
 extern enum MenuState menu_state;
-
-// NOTE the gfx routines return whether they've been drawn.
-
-bool DrawBorder(SDL_FRect bnds, SDL_Color col[kBC_max_bevel]);
 
 #endif

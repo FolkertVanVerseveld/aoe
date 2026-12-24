@@ -189,11 +189,14 @@ void os_probe_local_ini(void)
 	if (!home || SDL_asprintf(&path, "%s\\Documents\\My Games\\Age of Empires\\config.ini", home) < 0)
 		return;
 
-	FILE *file = fopen(path, "rb");
-	if (file)
-		fclose(file); // TODO parse ini
-	else
+	FILE *file;
+	if (!(file = fopen(path, "rb"))) {
 		perror(path);
+		goto fail_open;
+	}
+
+	fclose(file); // TODO parse ini
+fail_open:
 	SDL_free(path);
 }
 
@@ -201,7 +204,7 @@ bool probe_fonts(FontCache *cache)
 {
 	bool good = true;
 	
-	good &= FontCache_open(cache, kFT_copperplate, "C:\\Windows\\Fonts\\COPRGTL.TTF", 16.0f);
+	good &= FontCache_open(cache, kFT_ui_medium, "C:\\Windows\\Fonts\\COPRGTL.TTF", 16.0f);
 	good &= FontCache_open(cache, kFT_ui_small, "C:\\Windows\\Fonts\\SSERIFE.FON", 10.0f);
 
 	return good;
@@ -224,8 +227,10 @@ bool os_choose_font(FontCache *cache)
 			show_error("Invalid font", "Cannot open the font selection dialog");
 		return false;
 	}
+
 	if (FontCache_open(cache, kFT_ui_small, path, 10.0f))
 		return true;
+
 	show_error("Invalid font", SDL_GetError());
 	return false;
 }

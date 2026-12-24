@@ -9,8 +9,17 @@ bool FontCache_open(FontCache *cache, enum FontId id, const char *path, float pt
 	return cache->fonts[id] != NULL;
 }
 
-bool FontCache_set(FontCache *cache, SDL_Renderer *gfx, enum MessageId id,
-	enum FontId font, const char *text, SDL_Color color, int wrap)
+static inline void fc_set_msg(FontCache *fc, enum MessageId id, SDL_Texture *tex, const SDL_Surface *surface)
+{
+	if (fc->messages[id].texture)
+		SDL_DestroyTexture(fc->messages[id].texture);
+
+	fc->messages[id].texture = tex;
+	fc->messages[id].w = surface->w;
+	fc->messages[id].h = surface->h;
+}
+
+bool FontCache_set(FontCache *cache, SDL_Renderer *gfx, enum MessageId id, enum FontId font, const char *text, SDL_Color color, int wrap)
 {
 	if ((unsigned)id >= kMsg_count || (unsigned)font >= kFT_count || !cache->fonts[font])
 		return SDL_SetError("Invalid message ID or unavailable font");
@@ -20,33 +29,29 @@ bool FontCache_set(FontCache *cache, SDL_Renderer *gfx, enum MessageId id,
 		return false;
 
 	SDL_Texture *texture = SDL_CreateTextureFromSurface(gfx, surface);
+	if (texture)
+		fc_set_msg(cache, id, texture, surface);
 	SDL_DestroySurface(surface);
-	if (!texture)
-		return false;
-
-	if (cache->messages[id])
-		SDL_DestroyTexture(cache->messages[id]);
-	cache->messages[id] = texture;
-	return true;
+	return texture != NULL;
 }
 
 bool FontCache_draw(const FontCache *cache, SDL_Renderer *gfx, enum MessageId id, float x, float y)
 {
-	if ((unsigned)id >= kMsg_count || !cache->messages[id])
+	if ((unsigned)id >= kMsg_count || !cache->messages[id].texture)
 		return SDL_SetError("Message is not cached");
 
-	SDL_Texture *texture = cache->messages[id];
-	SDL_FRect dst = { x, y };
-	return SDL_GetTextureSize(texture, &dst.w, &dst.h) && SDL_RenderTexture(gfx, texture, NULL, &dst);
+	struct fc_msg *msg = &cache->messages[id];
+	SDL_Texture *texture = msg->texture;
+	SDL_FRect dst = { x, y, msg->w, msg->h };
+	return SDL_RenderTexture(gfx, texture, NULL, &dst);
 }
 
 void FontCache_free(FontCache *cache)
 {
 	for (int i = 0; i < kMsg_count; ++i)
-		if (cache->messages[i])
-			SDL_DestroyTexture(cache->messages[i]);
+		if (cache->messages[i].texture)
+			SDL_DestroyTexture(cache->messages[i].texture);
 	for (int i = 0; i < kFT_count; ++i)
 		if (cache->fonts[i])
 			TTF_CloseFont(cache->fonts[i]);
-	*cache = (FontCache){ 0 };
 }

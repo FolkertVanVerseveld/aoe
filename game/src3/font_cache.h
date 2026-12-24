@@ -4,12 +4,15 @@
 #include <SDL3/SDL_render.h>
 #include <SDL3_ttf/SDL_ttf.h>
 
-enum FontId { kFT_ui_small, kFT_copperplate, kFT_count };
+enum FontId { kFT_ui_small, kFT_ui_medium, kFT_count };
 enum MessageId { kMsg_setup, kMsg_status, kMsg_count };
 
 typedef struct font_cache {
 	TTF_Font *fonts[kFT_count];
-	SDL_Texture *messages[kMsg_count];
+	struct fc_msg {
+		SDL_Texture *texture;
+		int w, h;
+	} messages[kMsg_count];
 } FontCache;
 
 // Zero-initialize per renderer. The first successful load for each font wins.
