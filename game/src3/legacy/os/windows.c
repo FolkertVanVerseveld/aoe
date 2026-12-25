@@ -24,6 +24,7 @@ struct legacy {
 	MappedFile demoExe;
 	MappedFile lc_dll; // localisation strings
 	unsigned flags;
+	unsigned pal_id;
 
 	// TODO add other drs files
 	MappedFile drs;
@@ -33,7 +34,7 @@ Legacy legacy_win = {
 	INVALID_HANDLE_VALUE,
 	MAPPED_FILE_INIT,
 	MAPPED_FILE_INIT,
-	0,
+	0, 0,
 	MAPPED_FILE_INIT,
 };
 
@@ -119,8 +120,10 @@ fail_mapping:
 
 #define OEM_PATH "C:\\Program Files (x86)\\Microsoft Games\\Age of Empires"
 
-unsigned Legacy_probe_files(Legacy *l)
+unsigned Legacy_probe_files(Legacy *l, unsigned pal_id)
 {
+	l->pal_id = pal_id;
+
 	// Only official install will have an EULA
 	// FIXME use SHGetKnownFolderPath FOLDERID_ProgramFiles
 	// FIXME allow user to specify custom path(s) in config.ini
@@ -151,7 +154,7 @@ static void parse_oem(Legacy *legacy)
 		return;
 
 	MappedFile *m = &legacy->drs;
-	Assets_init(m->data, m->file_size); // FIXME extract this so this method can be called again
+	Assets_init(m->data, m->file_size, legacy->pal_id); // FIXME extract this so this method can be called again
 
 	if (!Assets_load(kMenu_main_menu))
 		fprintf(stderr, "failed to load main menu\n");
@@ -164,7 +167,7 @@ void Legacy_load_cb(Legacy *l)
 	if (l->flags & LF_OEM) {
 		parse_oem(l);
 
-		if (!UI_push_goto_menu(kMenu_main_menu))
+		if (!push_goto_menu(kMenu_main_menu))
 			fprintf(stderr, "Cannot queue main menu event: %s\n", SDL_GetError());
 	}
 

@@ -46,23 +46,27 @@ static inline bool point_in_button(const UI_Button *btn, float x, float y)
 
 bool UI_Group_process_event(UI_Group *group, SDL_Event *ev)
 {
-	// TODO refactor
 	switch (ev->type) {
 	case SDL_EVENT_MOUSE_BUTTON_DOWN:
 		group->selected = group->count;
-
-		for (unsigned i = 0, n = group->count; i < n; ++i) {
+		group->active = group->count;
+		for (unsigned i = 0; i < group->count; ++i) {
 			if (point_in_button(group->btns[i], ev->button.x, ev->button.y)) {
-				group->selected = i;
+				group->active = i;
 				return true;
 			}
 		}
 		break;
-	case SDL_EVENT_MOUSE_BUTTON_UP:
-		if (group->selected >= group->count)
+	case SDL_EVENT_MOUSE_BUTTON_UP: {
+		unsigned active = group->active;
+		group->active = group->count;
+		if (active >= group->count ||
+		    !point_in_button(group->btns[active], ev->button.x, ev->button.y))
 			return false;
 
-		return point_in_button(group->btns[group->selected], ev->button.x, ev->button.y);
+		group->selected = active;
+		return true;
+	}
 	}
 
 	return false;

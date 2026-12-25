@@ -23,6 +23,7 @@
 enum MenuState menu_state;
 
 static int main_menu_event_process(SDL_Event*);
+static int game_menu_event_process(SDL_Event*);
 
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 
@@ -41,7 +42,12 @@ UI_Button *ui_btns[] = {
 	&ui_button2,
 };
 
-UI_Group ui_group = { ui_btns, ARRAY_SIZE(ui_btns), ARRAY_SIZE(ui_btns) };
+UI_Group ui_group = {
+	.btns = ui_btns,
+	.count = ARRAY_SIZE(ui_btns),
+	.active = ARRAY_SIZE(ui_btns),
+	.selected = ARRAY_SIZE(ui_btns),
+};
 
 MenuInfo menu_infos[] = {
 	{SETUP_WIDTH, SETUP_HEIGHT},
@@ -50,6 +56,11 @@ MenuInfo menu_infos[] = {
 		GAME_MIN_MENU_WIDTH, GAME_MIN_MENU_HEIGHT,
 		MO_QUIT_ON_ESCAPE | MO_TOGGLE_FULLSCREEN,
 		main_menu_event_process
+	},
+	{
+		GAME_MIN_MENU_WIDTH, GAME_MIN_MENU_HEIGHT,
+		MO_TOGGLE_FULLSCREEN,
+		game_menu_event_process
 	},
 };
 
@@ -77,7 +88,7 @@ static void display(SDL_Renderer *gfx)
 		SDL_GetTextureSize(tex_background, &dst.w, &dst.h);
 		SDL_RenderTexture(gfx, tex_background, NULL, &dst);
 
-		DrawBorder(dst, bkg->bevel);
+		DrawBorder(dst, bkg->bevel, false);
 
 #if 0
 		const MenuInfo *mi = &menu_infos[menu_state];
@@ -110,7 +121,16 @@ static void toggle_fullscreen(SDL_MyContext *ctx)
 
 static Uint32 user_event_base;
 
-bool UI_push_goto_menu(enum MenuState menu)
+bool push_error(const char *title, const char *msg)
+{
+	SDL_Event event = { 0 };
+	event.user.type = user_event_base + kUE_error;
+	event.user.data1 = title;
+	event.user.data2 = msg;
+	return SDL_PushEvent(&event);
+}
+
+bool push_goto_menu(enum MenuState menu)
 {
 	SDL_Event event = { 0 };
 	event.user.type = user_event_base + kUE_goto_menu;
@@ -167,6 +187,17 @@ static enum MessageId selected_message(UI_Group *g)
 	return g->btns[g->selected]->text.msgId;
 }
 
+static int game_menu_event_process(SDL_Event *event)
+{
+	// TODO stub
+	switch (event->type) {
+	default:
+		break;
+	}
+
+	return 1;
+}
+
 static int main_menu_event_process(SDL_Event *event)
 {
 	switch (event->type) {
@@ -176,12 +207,19 @@ static int main_menu_event_process(SDL_Event *event)
 			return 1;
 
 		SDL_ConvertEventToRenderCoordinates(sdl_ctx.gfx, event);
-		if (!UI_Group_process_event(&ui_group, event) || event->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+		unsigned active = ui_group.active;
+		bool hit = UI_Group_process_event(&ui_group, event);
+		if (active != ui_group.active)
+			display(sdl_ctx.gfx);
+		if (!hit || event->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 			return 1;
 
 		switch (selected_message(&ui_group)) {
 		case kMsg_singleplayer:
-			puts("TODO: Single Player");
+			if (!Assets_load(kMenu_game))
+				push_error("Game menu", "Could not load the game HUD.");
+			else
+				push_goto_menu(kMenu_game);
 			break;
 		case kMsg_quit:
 			return 0;
@@ -257,6 +295,12 @@ static int event_process_high_prio(SDL_MyContext *ctx, SDL_Event event, int *run
 static void handle_custom_event(SDL_MyContext *ctx, const SDL_UserEvent *event)
 {
 	switch (event->type - user_event_base) {
+	case kUE_error:
+		{
+			const char *title = event->data1, *msg = event->data2;
+			show_error(title, msg);
+		}
+		break;
 	case kUE_goto_menu:
 		if ((unsigned)event->code >= ARRAY_SIZE(menu_infos))
 			return;
@@ -411,7 +455,7 @@ static void run_event_loop(void)
 int main(int argc, char **argv)
 {
 	os_probe_local_ini();
-	unsigned loaded = Legacy_probe_files(legacy);
+	unsigned loaded = Legacy_probe_files(legacy, kDrs_pal_default);
 	printf("legacy flags: 0x%X\n", loaded);
 
 	if (!SDL_Init(SDL_INIT_VIDEO)) {

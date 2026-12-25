@@ -28,7 +28,7 @@ typedef struct sdl_my_context {
 } SDL_MyContext;
 
 enum UserEventType {
-	kUE_unknown,
+	kUE_error,
 	kUE_goto_menu,
 	kUE_count,
 };
@@ -37,10 +37,16 @@ enum MenuState {
 	kMenu_setup_init,
 	kMenu_setup_start,
 	kMenu_main_menu,
+	kMenu_game,
 };
 
 #define MO_QUIT_ON_ESCAPE    0x01 // stop running on ESC
 #define MO_TOGGLE_FULLSCREEN 0x02 // allow fullscreen mode
+
+static inline bool menu_is_game(unsigned s)
+{
+	return s >= (unsigned)kMenu_game;
+}
 
 typedef struct menu_info {
 	int width, height;
@@ -62,8 +68,9 @@ typedef struct ui_button {
 typedef struct ui_group {
 	UI_Button **btns; // TODO allow generic ui_object type
 	unsigned count;
-	// state
-	unsigned selected; // invalid if >= count
+	// state. invalid if >= count
+	unsigned active;   // pressed button
+	unsigned selected; // completed click
 } UI_Group;
 
 // TODO use
@@ -86,7 +93,7 @@ typedef struct ui_object {
 extern SDL_MyContext sdl_ctx;
 
 extern enum MenuState menu_state;
-bool UI_push_goto_menu(enum MenuState menu);
+bool push_goto_menu(enum MenuState menu);
 
 void UI_Button_reshape(UI_Button *btn, int padding, int halign, int valign);
 void UI_Group_reshape(UI_Group *group, int halign, int valign);

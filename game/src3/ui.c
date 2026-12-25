@@ -17,19 +17,17 @@ bool FillRect(SDL_FRect bnds, SDL_Color col)
 	return SetColor(col) && SDL_RenderFillRect(gfx, &bnds);
 }
 
-bool FillBorder(SDL_FRect bnds, SDL_Color bg, SDL_Color col[kBC_max_bevel])
+bool FillBorder(SDL_FRect bnds, SDL_Color bg, SDL_Color col[kBC_max_bevel], bool inverted)
 {
-	return FillRect(bnds, bg) && DrawBorder(bnds, col);
+	return FillRect(bnds, bg) && DrawBorder(bnds, col, inverted);
 }
 
-bool DrawBorder(SDL_FRect bnds, SDL_Color col[kBC_max_bevel])
+bool DrawBorder(SDL_FRect bnds, SDL_Color col[kBC_max_bevel], bool inverted)
 {
 	SDL_Renderer *gfx = sdl_ctx.gfx;
 
 	if (bnds.w < MIN_BORDER_SIZE || bnds.h < MIN_BORDER_SIZE)
 		return false; // occluded
-
-	bool inverted = false;
 
 	for (int i = 0, n = 3; i < n; ++i) {
 		int idx = inverted ? i + n : i;

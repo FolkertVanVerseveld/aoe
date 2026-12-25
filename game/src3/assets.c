@@ -5,18 +5,28 @@
 #include "locale.h"
 
 #include <stdbool.h>
-#include <stdio.h>
+#include <string.h>
 #include <stdarg.h>
 
 DRS *drs_interface;
-
-Resource res_background = { kAT_unknown, { NULL } };
+Resource res_background = { 0 };
+SDL_Palette *default_palette;
 
 // TODO load other DRS files as well
 
-void Assets_init(void *data, size_t file_size)
+extern bool push_error(const char*, const char*);
+
+void Assets_init(void *data, size_t file_size, unsigned pal_id)
 {
 	drs_interface = DRS_open(data, file_size);
+
+	LegacyRes res = LEGACY_RES_INIT;
+	if (DRS_load(drs_interface, &res, kRT_palette, pal_id))
+		default_palette = LegacyRes_release_palette(&res);
+	else
+		push_error("Game assets corrupt", "Cannot load main color palette");
+
+	LegacyRes_free(&res);
 }
 
 static inline void resource_invalidate(Resource *r)
@@ -38,6 +48,9 @@ static void resource_free(Resource *r)
 
 void Assets_free(void)
 {
+	if (default_palette)
+		SDL_DestroyPalette(default_palette);
+
 	resource_free(&res_background);
 
 	if (drs_interface)
@@ -96,30 +109,41 @@ static void resource_set(Resource *res, unsigned type, ...)
 // TODO cache resources from other loaded menus or provide option to free those assets on low-memory devices
 bool Assets_load(unsigned menu)
 {
-	LegacyRes res;
-	bool found = true;
+	LegacyRes res = LEGACY_RES_INIT;
+	bool found = false;
+
+	if (menu_is_game(menu) && !default_palette) {
+		push_error("Game assets corrupt", "Cannot load main color palette");
+		return false;
+	}
 
 	switch (menu) {
 	case kMenu_main_menu:
-		found &= DRS_load(drs_interface, &res, kRT_background, kDrs_bkg_main_menu);
-		if (found) {
-			// TODO extract
-			SDL_Color bevel[kBC_max_bevel];
-			SDL_Surface *surf = LegacyRes_release_background(&res, bevel);
-			resource_set(&res_background, kAT_background, surf, bevel);
-		}
-		found &= DRS_load(drs_interface, &res, kRT_palette, kDrs_pal_default);
-		LegacyRes_free(&res);
+		if (!DRS_load(drs_interface, &res, kRT_background, kDrs_bkg_main_menu))
+			goto fail;
 
-		printf("resources found: %s\n", found ? "yes" : "no");
+		// TODO extract
+		SDL_Color bevel[kBC_max_bevel];
+		SDL_Surface *surf = LegacyRes_release_background(&res, bevel);
+		if (!surf)
+			goto fail;
 
-		if (found) {
-			enum FontId title_font = fonts.fonts[kFT_ui_medium] ? kFT_ui_medium : kFT_ui_small;
-			SDL_Color white = { 255, 255, 255, SDL_ALPHA_OPAQUE };
-			FontCache_set(&fonts, sdl_ctx.gfx, kMsg_quit, title_font, lc_str("Quit"), white, 0, NULL);
-		}
-		return found;
+		resource_set(&res_background, kAT_background, surf, bevel);
+
+		enum FontId title_font = fonts.fonts[kFT_ui_medium] ? kFT_ui_medium : kFT_ui_small;
+		SDL_Color white = { 255, 255, 255, SDL_ALPHA_OPAQUE };
+		FontCache_set(&fonts, sdl_ctx.gfx, kMsg_quit, title_font, lc_str("Quit"), white, 0, NULL);
+
+		break;
+	case kMenu_game:
+		if (!DRS_load(drs_interface, &res, kRT_slp, kDrs_ui_hud))
+			goto fail;
+
+		break;
 	}
 
-	return false;
+	found = true;
+fail:
+	LegacyRes_free(&res);
+	return found;
 }

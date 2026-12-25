@@ -1,5 +1,6 @@
 #include "../legacy.h"
-#include "../../src/engine/endian.h"
+
+#include <SDL3/SDL_endian.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -96,8 +97,8 @@ DRS *DRS_open(const void *mem, size_t size)
 		memcpy(hdr->copyright, from->copyright, 40);
 		memcpy(hdr->version  , from->version  , 16);
 
-		hdr->nlist   = le32toh(from->nlist);
-		hdr->listend = le32toh(from->listend);
+		hdr->nlist   = SDL_Swap32LE(from->nlist);
+		hdr->listend = SDL_Swap32LE(from->listend);
 	}
 	// read lists
 	{
@@ -111,9 +112,9 @@ DRS *DRS_open(const void *mem, size_t size)
 		struct drs_list *dst = lst;
 
 		for (unsigned i = 0; i < nlist; ++i, ++dst, ++from) {
-			dst->type   = le32toh(from->type);
-			dst->offset = le32toh(from->offset);
-			dst->size   = le32toh(from->size);
+			dst->type   = SDL_Swap32LE(from->type);
+			dst->offset = SDL_Swap32LE(from->offset);
+			dst->size   = SDL_Swap32LE(from->size);
 		}
 
 		d->lst = lst;
@@ -134,9 +135,9 @@ DRS *DRS_open(const void *mem, size_t size)
 			for (unsigned j = 0; j < lst->size; ++j, ++from) {
 				struct drs_item item;
 
-				item.id     = le32toh(from->id);
-				item.offset = le32toh(from->offset);
-				item.size   = le32toh(from->size);
+				item.id     = SDL_Swap32LE(from->id);
+				item.offset = SDL_Swap32LE(from->offset);
+				item.size   = SDL_Swap32LE(from->size);
 
 				d->items.data[d->items.count++] = item;
 			}
@@ -177,6 +178,18 @@ void LegacyRes_free(LegacyRes *res)
 		SDL_DestroySurface(res->data.slp);
 		break;
 	}
+	LegacyRes_invalidate(res);
+}
+
+SDL_Palette *LegacyRes_release_palette(LegacyRes *res)
+{
+	if (res->type != kRT_palette)
+		return NULL;
+
+	SDL_Palette *pal = res->data.pal;
+	LegacyRes_invalidate(res);
+
+	return pal;
 }
 
 SDL_Surface *LegacyRes_release_slp(LegacyRes *res, const SDL_Palette *pal)
@@ -224,11 +237,11 @@ static const char JASC_PAL[] = {
 // FIXME also uses memview dup for palette parsing
 static bool load_pal(LegacyRes *res)
 {
-	SDL_Palette *pal;
+	SDL_Palette *pal = NULL;
 
 	unsigned lines = 256;
 	MemView mv_pal = MemView_dup_cstr(&res->mv);
-	MemView sv = MemView_right(&res->mv, strlen(JASC_PAL));
+	MemView sv = MemView_right(&mv_pal, strlen(JASC_PAL));
 	if (!sv.size || !(pal = SDL_CreatePalette(lines)))
 		goto fail;
 
@@ -249,10 +262,12 @@ static bool load_pal(LegacyRes *res)
 	}
 
 	res->data.pal = pal;
+	MemView_free(&mv_pal);
 	return true;
 
 fail:
 	if (pal) SDL_DestroyPalette(pal);
+	MemView_free(&mv_pal);
 	LegacyRes_invalidate(res);
 
 	return false;

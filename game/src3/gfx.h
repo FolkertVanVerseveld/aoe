@@ -14,8 +14,8 @@ static const SDL_Color COL_BLACK = { 0, 0, 0, SDL_ALPHA_OPAQUE };
 static const SDL_Color COL_WHITE = { 255, 255, 255, SDL_ALPHA_OPAQUE };
 
 bool FillRect(SDL_FRect bnds, SDL_Color col);
-bool DrawBorder(SDL_FRect bnds, SDL_Color col[kBC_max_bevel]);
-bool FillBorder(SDL_FRect bnds, SDL_Color bg, SDL_Color col[kBC_max_bevel]);
+bool DrawBorder(SDL_FRect bnds, SDL_Color col[kBC_max_bevel], bool inverted);
+bool FillBorder(SDL_FRect bnds, SDL_Color bg, SDL_Color col[kBC_max_bevel], bool inverted);
 
 struct ui_button;
 struct ui_text;
@@ -25,7 +25,7 @@ typedef struct ui_button UI_Button;
 typedef struct ui_text UI_Text;
 typedef struct ui_group UI_Group;
 
-void Draw_UI_Button(const UI_Button*, SDL_Color col[kBC_max_bevel]);
+void Draw_UI_Button(const UI_Button*, SDL_Color col[kBC_max_bevel], bool inverted);
 void Draw_UI_Text(const UI_Text*);
 void Draw_UI_Group(const UI_Group*, SDL_Color col[kBC_max_bevel]);
 

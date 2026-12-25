@@ -62,6 +62,8 @@ static inline void LegacyRes_invalidate(LegacyRes *res) { LegacyRes_init(res); }
 
 void LegacyRes_free(LegacyRes*);
 
+SDL_Palette *LegacyRes_release_palette(LegacyRes*);
+
 /** Grabs image and ensures you can free res when this returns, may be NULL on failure. */
 SDL_Surface *LegacyRes_release_slp(LegacyRes*, const SDL_Palette*);
 
@@ -74,7 +76,9 @@ SDL_Surface *LegacyRes_release_background(LegacyRes*, SDL_Color bevel[kBC_max_be
 /** Try fetch resource, \a res is always initialised. */
 bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id);
 
+//const SDL_Palette *Legacy_set_palette(Legacy *l, LegacyRes *res);
+
 void Legacy_free(Legacy *l);
-unsigned Legacy_probe_files(Legacy *l);
+unsigned Legacy_probe_files(Legacy *l, unsigned pal_id);
 
 #endif

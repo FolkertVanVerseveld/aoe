@@ -1,8 +1,8 @@
 #include "../legacy.h"
-#include "../../src/engine/endian.h"
 
 #include <stdlib.h>
 
+#include <SDL3/SDL_endian.h>
 #include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_stdinc.h>
 
@@ -30,14 +30,14 @@ static SlpFrame letoh_SlpFrame(const SlpFrame *from) // Little Endian to Host
 {
 	SlpFrame f;
 
-	f.cmd_table_offset = le32toh(from->cmd_table_offset);
-	f.outline_table_offset = le32toh(from->outline_table_offset);
-	f.palette_offset = le32toh(from->palette_offset);
-	f.properties = le32toh(from->properties);
-	f.width = le32toh(from->width);
-	f.height = le32toh(from->height);
-	f.hotspot_x = le32toh(from->hotspot_x);
-	f.hotspot_y = le32toh(from->hotspot_y);
+	f.cmd_table_offset = SDL_Swap32LE(from->cmd_table_offset);
+	f.outline_table_offset = SDL_Swap32LE(from->outline_table_offset);
+	f.palette_offset = SDL_Swap32LE(from->palette_offset);
+	f.properties = SDL_Swap32LE(from->properties);
+	f.width = SDL_Swap32LE(from->width);
+	f.height = SDL_Swap32LE(from->height);
+	f.hotspot_x = SDL_Swap32LE(from->hotspot_x);
+	f.hotspot_y = SDL_Swap32LE(from->hotspot_y);
 
 	return f;
 }
@@ -46,8 +46,8 @@ static SlpFrameRowEdge letoh_row_edge(const SlpFrameRowEdge *from)
 {
 	SlpFrameRowEdge e;
 
-	e.left_space  = le16toh(from->left_space);
-	e.right_space = le16toh(from->right_space);
+	e.left_space  = SDL_Swap16LE(from->left_space);
+	e.right_space = SDL_Swap16LE(from->right_space);
 
 	return e;
 }
@@ -80,8 +80,8 @@ static bool parse_frame_rows(SDL_Surface *surf, const SlpFrameRowEdge *edges, Me
 		SlpFrameRowEdge edge;
 		const SlpFrameRowEdge *from = &edges[y];
 
-		edge.left_space = le16toh(from->left_space);
-		edge.right_space = le16toh(from->right_space);
+		edge.left_space = SDL_Swap16LE(from->left_space);
+		edge.right_space = SDL_Swap16LE(from->right_space);
 
 		if (edge.left_space == invalid_edge || edge.right_space == invalid_edge) {
 			// TODO register mask
@@ -146,7 +146,7 @@ bool load_slp(LegacyRes *res)
 			return false;
 
 		memcpy(hdr.version, from->version, 4);
-		hdr.frame_count = le32toh(from->frame_count);
+		hdr.frame_count = SDL_Swap32LE(from->frame_count);
 		memcpy(hdr.comment, from->comment, 24);
 
 		mv = MemView_right(&mv, sizeof(hdr));
