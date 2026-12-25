@@ -206,7 +206,7 @@ bool probe_fonts(FontCache *cache)
 {
 	bool good = true;
 	
-	good &= FontCache_open(cache, kFT_ui_medium, "C:\\Windows\\Fonts\\COPRGTL.TTF", 16.0f);
+	good &= FontCache_open(cache, kFT_ui_medium, "C:\\Windows\\Fonts\\COPRGTL.TTF", 18.0f);
 	good &= FontCache_open(cache, kFT_ui_small, "C:\\Windows\\Fonts\\SSERIFE.FON", 10.0f);
 
 	return good;

@@ -79,10 +79,12 @@ static void display(SDL_Renderer *gfx)
 
 		DrawBorder(dst, bkg->bevel);
 
+#if 0
 		const MenuInfo *mi = &menu_infos[menu_state];
 		float x = (mi->width - fonts.messages[kMsg_title].w) * 0.5f;
 		float y = 38.0f / 768.0f * mi->height;
 		FontCache_draw(&fonts, gfx, kMsg_title, x, y);
+#endif
 
 		UI_Group_reshape(&ui_group, 0, 0);
 		Draw_UI_Group(&ui_group, bkg->bevel);
@@ -149,12 +151,18 @@ const char *lc_id(enum MessageId id) {
 	return val ? val : lc_tbl[idx];
 }
 
-static int setup_menu_event_process(SDL_Event event)
+static int setup_menu_event_process(SDL_Event *event)
 {
-	switch (event.type) {
+	// TODO refactor
+	switch (event->type) {
 	case SDL_EVENT_MOUSE_BUTTON_DOWN:
-		if (SDL_ConvertEventToRenderCoordinates(sdl_ctx.gfx, &event))
-			printf("mb down (%.2f, %.2f): idx %u\n", event.button.x, event.button.y, event.button.button);
+	case SDL_EVENT_MOUSE_BUTTON_UP:
+		if (SDL_ConvertEventToRenderCoordinates(sdl_ctx.gfx, event)) {
+			printf("mb %s (%.2f, %.2f): idx %u\n",
+				event->type == SDL_EVENT_MOUSE_BUTTON_DOWN ? "down" : "up",
+				event->button.x, event->button.y, event->button.button);
+			UI_Group_process_event(&ui_group, event);
+		}
 		break;
 	}
 	return 1;
@@ -368,7 +376,7 @@ static void run_event_loop(void)
 		}
 		const MenuInfo *mi = &menu_infos[menu_state];
 		if (mi->event_process)
-			running = mi->event_process(event);
+			running = mi->event_process(&event);
 	}
 }
 

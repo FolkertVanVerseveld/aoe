@@ -7,6 +7,8 @@
 #include <SDL3/SDL_video.h>
 #include <SDL3/SDL_events.h>
 
+#include <stdbool.h>
+
 #include "limits.h"
 #include "font_cache.h"
 
@@ -37,7 +39,7 @@ enum MenuState {
 typedef struct menu_info {
 	int width, height;
 	unsigned options;
-	int (*event_process)(SDL_Event);
+	int (*event_process)(SDL_Event*);
 } MenuInfo;
 
 typedef struct ui_text {
@@ -54,6 +56,8 @@ typedef struct ui_button {
 typedef struct ui_group {
 	UI_Button **btns; // TODO allow generic ui_object type
 	unsigned count;
+	// state
+	unsigned selected; // invalid if >= count
 } UI_Group;
 
 // TODO use
@@ -79,5 +83,6 @@ extern enum MenuState menu_state;
 
 void UI_Button_reshape(UI_Button *btn, int padding, int halign, int valign);
 void UI_Group_reshape(UI_Group *group, int halign, int valign);
+bool UI_Group_process_event(UI_Group *group, SDL_Event *ev);
 
 #endif
