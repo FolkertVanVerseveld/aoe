@@ -62,11 +62,7 @@ bool UI_Group_process_event(UI_Group *group, SDL_Event *ev)
 		if (group->selected >= group->count)
 			return false;
 
-		if (point_in_button(group->btns[group->selected], ev->button.x, ev->button.y)) {
-			fprintf(stderr, "%s: todo process button %u\n", __func__, group->selected);
-			return true;
-		}
-		break;
+		return point_in_button(group->btns[group->selected], ev->button.x, ev->button.y);
 	}
 
 	return false;

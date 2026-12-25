@@ -22,7 +22,7 @@
 
 enum MenuState menu_state;
 
-static int setup_menu_event_process(SDL_Event);
+static int main_menu_event_process(SDL_Event*);
 
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 
@@ -41,15 +41,15 @@ UI_Button *ui_btns[] = {
 	&ui_button2,
 };
 
-UI_Group ui_group = { ui_btns, ARRAY_SIZE(ui_btns) };
+UI_Group ui_group = { ui_btns, ARRAY_SIZE(ui_btns), ARRAY_SIZE(ui_btns) };
 
 MenuInfo menu_infos[] = {
 	{SETUP_WIDTH, SETUP_HEIGHT},
-	{SETUP_MENU_WIDTH, SETUP_MENU_HEIGHT, 0, setup_menu_event_process},
+	{SETUP_MENU_WIDTH, SETUP_MENU_HEIGHT, 0, NULL},
 	{
 		GAME_MIN_MENU_WIDTH, GAME_MIN_MENU_HEIGHT,
 		MO_QUIT_ON_ESCAPE | MO_TOGGLE_FULLSCREEN,
-		setup_menu_event_process
+		main_menu_event_process
 	},
 };
 
@@ -108,7 +108,15 @@ static void toggle_fullscreen(SDL_MyContext *ctx)
 	display(ctx->gfx);
 }
 
-Uint32 custom_event;
+static Uint32 user_event_base;
+
+bool UI_push_goto_menu(enum MenuState menu)
+{
+	SDL_Event event = { 0 };
+	event.user.type = user_event_base + kUE_goto_menu;
+	event.user.code = menu;
+	return SDL_PushEvent(&event);
+}
 
 /** Localised errors grouped by key pair values. If value is NULL, identical to key. */
 static const char *lc_tbl[] = {
@@ -151,20 +159,36 @@ const char *lc_id(enum MessageId id) {
 	return val ? val : lc_tbl[idx];
 }
 
-static int setup_menu_event_process(SDL_Event *event)
+static enum MessageId selected_message(UI_Group *g)
 {
-	// TODO refactor
+	if (!g || g->selected >= g->count)
+		return kMsg_missingno;
+
+	return g->btns[g->selected]->text.msgId;
+}
+
+static int main_menu_event_process(SDL_Event *event)
+{
 	switch (event->type) {
 	case SDL_EVENT_MOUSE_BUTTON_DOWN:
 	case SDL_EVENT_MOUSE_BUTTON_UP:
-		if (SDL_ConvertEventToRenderCoordinates(sdl_ctx.gfx, event)) {
-			printf("mb %s (%.2f, %.2f): idx %u\n",
-				event->type == SDL_EVENT_MOUSE_BUTTON_DOWN ? "down" : "up",
-				event->button.x, event->button.y, event->button.button);
-			UI_Group_process_event(&ui_group, event);
+		if (event->button.button != SDL_BUTTON_LEFT)
+			return 1;
+
+		SDL_ConvertEventToRenderCoordinates(sdl_ctx.gfx, event);
+		if (!UI_Group_process_event(&ui_group, event) || event->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+			return 1;
+
+		switch (selected_message(&ui_group)) {
+		case kMsg_singleplayer:
+			puts("TODO: Single Player");
+			break;
+		case kMsg_quit:
+			return 0;
 		}
 		break;
 	}
+
 	return 1;
 }
 
@@ -230,18 +254,22 @@ static int event_process_high_prio(SDL_MyContext *ctx, SDL_Event event, int *run
 	return 0; // not processed
 }
 
-static void handle_custom_event(SDL_MyContext *ctx, Sint32 code)
+static void handle_custom_event(SDL_MyContext *ctx, const SDL_UserEvent *event)
 {
-	printf("custom event: user code: %d\n", code);
-	if (code != 0)
+	switch (event->type - user_event_base) {
+	case kUE_goto_menu:
+		if ((unsigned)event->code >= ARRAY_SIZE(menu_infos))
+			return;
+		menu_state = (enum MenuState)event->code;
+		break;
+	default:
 		return;
+	}
 
-	// TODO find next menu state
-	menu_state = kMenu_main_menu;
 	const MenuInfo *mi = &menu_infos[menu_state];
 
 	if (!(mi->options & MO_TOGGLE_FULLSCREEN))
-		SDL_SetWindowFullscreen(ctx->win, 0);
+		SDL_SetWindowFullscreen(ctx->win, false);
 
 	ResizeWindow(ctx, mi->width, mi->height);
 	display(ctx->gfx);
@@ -288,14 +316,14 @@ static void parse_debug_argv(int argc, char **argv)
 	}
 }
 
-extern void Legacy_load_cb(Legacy *l, Uint32 custom_event);
+extern void Legacy_load_cb(Legacy *l);
 
 static void *t_legacy_load(void *arg)
 {
 	printf("%s: stub: arg=%p\n", __func__, arg);
 	Legacy *l = arg;
 
-	Legacy_load_cb(l, custom_event);
+	Legacy_load_cb(l);
 
 	return NULL;
 }
@@ -370,8 +398,8 @@ static void run_event_loop(void)
 	while (running && SDL_WaitEvent(&event)) {
 		if (event_process_high_prio(&sdl_ctx, event, &running))
 			continue;
-		if (event.type == custom_event) {
-			handle_custom_event(&sdl_ctx, event.user.code);
+		if (event.type - user_event_base < kUE_count) {
+			handle_custom_event(&sdl_ctx, &event.user);
 			continue;
 		}
 		const MenuInfo *mi = &menu_infos[menu_state];
@@ -408,10 +436,9 @@ int main(int argc, char **argv)
 	if (!probe_fonts(&fonts) && !WaitForUserToChooseFont())
 		goto fail_probe;
 
-	SDL_Color black = { 0, 0, 0, SDL_ALPHA_OPAQUE };
 	SDL_Color white = { 255, 255, 255, 255 };
 	enum FontId title_font = fonts.fonts[kFT_ui_medium] ? kFT_ui_medium : kFT_ui_small;
-	if (!FontCache_set(&fonts, sdl_ctx.gfx, kMsg_setup, kFT_ui_small, lc_str("Starting setup"), black, SETUP_WIDTH - 68, NULL))
+	if (!FontCache_set(&fonts, sdl_ctx.gfx, kMsg_setup, kFT_ui_small, lc_str("Starting setup"), COL_BLACK, SETUP_WIDTH - 68, NULL))
 	{
 		show_error("Cannot render text", SDL_GetError());
 		goto fail_probe;
@@ -419,7 +446,11 @@ int main(int argc, char **argv)
 
 	display(sdl_ctx.gfx);
 
-	custom_event = SDL_RegisterEvents(1);
+	user_event_base = SDL_RegisterEvents(kUE_count);
+	if (!user_event_base) {
+		show_error("Cannot register UI events", SDL_GetError());
+		goto fail_probe;
+	}
 	struct async_task *t = async_start(t_legacy_load, legacy);
 
 	run_event_loop();

@@ -27,6 +27,12 @@ typedef struct sdl_my_context {
 	float scale;
 } SDL_MyContext;
 
+enum UserEventType {
+	kUE_unknown,
+	kUE_goto_menu,
+	kUE_count,
+};
+
 enum MenuState {
 	kMenu_setup_init,
 	kMenu_setup_start,
@@ -80,6 +86,7 @@ typedef struct ui_object {
 extern SDL_MyContext sdl_ctx;
 
 extern enum MenuState menu_state;
+bool UI_push_goto_menu(enum MenuState menu);
 
 void UI_Button_reshape(UI_Button *btn, int padding, int halign, int valign);
 void UI_Group_reshape(UI_Group *group, int halign, int valign);

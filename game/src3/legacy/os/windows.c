@@ -157,17 +157,15 @@ static void parse_oem(Legacy *legacy)
 		fprintf(stderr, "failed to load main menu\n");
 }
 
-void Legacy_load_cb(Legacy *l, Uint32 custom_event)
+void Legacy_load_cb(Legacy *l)
 {
 	printf("%s: stub: legacy=%p\n", __func__, l);
 
 	if (l->flags & LF_OEM) {
 		parse_oem(l);
 
-		SDL_Event ev = { 0 };
-		ev.type = custom_event;
-		ev.user.code = 0; // TODO no hardcoded user.code
-		SDL_PushEvent(&ev);
+		if (!UI_push_goto_menu(kMenu_main_menu))
+			fprintf(stderr, "Cannot queue main menu event: %s\n", SDL_GetError());
 	}
 
 	if (l->flags & LF_TRIAL) {
