@@ -25,6 +25,9 @@ enum MenuState menu_state;
 static int main_menu_event_process(SDL_Event*);
 static int game_menu_event_process(SDL_Event*);
 
+static void display_main_menu(SDL_Renderer *gfx);
+static void display_game(SDL_Renderer *gfx);
+
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 
 UI_Button ui_button = {
@@ -55,12 +58,14 @@ MenuInfo menu_infos[] = {
 	{
 		GAME_MIN_MENU_WIDTH, GAME_MIN_MENU_HEIGHT,
 		MO_QUIT_ON_ESCAPE | MO_TOGGLE_FULLSCREEN,
-		main_menu_event_process
+		main_menu_event_process,
+		display_main_menu
 	},
 	{
 		GAME_MIN_MENU_WIDTH, GAME_MIN_MENU_HEIGHT,
 		MO_TOGGLE_FULLSCREEN,
-		game_menu_event_process
+		game_menu_event_process,
+		display_game,
 	},
 };
 
@@ -72,6 +77,33 @@ ResourceBackground *bkg = NULL;
 // TODO move this into image cache
 SDL_Texture *tex_background = NULL;
 
+static void display_game(SDL_Renderer *gfx)
+{
+	SDL_SetRenderDrawColor(gfx, 0, 0, 0, SDL_ALPHA_OPAQUE);
+	SDL_RenderClear(gfx);
+
+	// TODO draw HUD
+}
+
+static void display_main_menu(SDL_Renderer *gfx)
+{
+	SDL_FRect dst = { 0 };
+	SDL_GetTextureSize(tex_background, &dst.w, &dst.h);
+	SDL_RenderTexture(gfx, tex_background, NULL, &dst);
+
+	DrawBorder(dst, bkg->bevel, false);
+
+#if 0
+	const MenuInfo *mi = &menu_infos[menu_state];
+	float x = (mi->width - fonts.messages[kMsg_title].w) * 0.5f;
+	float y = 38.0f / 768.0f * mi->height;
+	FontCache_draw(&fonts, gfx, kMsg_title, x, y);
+#endif
+
+	UI_Group_reshape(&ui_group, 0, 0);
+	Draw_UI_Group(&ui_group, bkg->bevel);
+}
+
 static void display(SDL_Renderer *gfx)
 {
 	if (old_menu_state != menu_state) {
@@ -82,33 +114,17 @@ static void display(SDL_Renderer *gfx)
 			tex_background = bkg->tex;
 	}
 
-	// TODO dispatch rendering using menu info
-	if (menu_state == kMenu_main_menu) {
-		SDL_FRect dst = { 0 };
-		SDL_GetTextureSize(tex_background, &dst.w, &dst.h);
-		SDL_RenderTexture(gfx, tex_background, NULL, &dst);
-
-		DrawBorder(dst, bkg->bevel, false);
-
-#if 0
-		const MenuInfo *mi = &menu_infos[menu_state];
-		float x = (mi->width - fonts.messages[kMsg_title].w) * 0.5f;
-		float y = 38.0f / 768.0f * mi->height;
-		FontCache_draw(&fonts, gfx, kMsg_title, x, y);
-#endif
-
-		UI_Group_reshape(&ui_group, 0, 0);
-		Draw_UI_Group(&ui_group, bkg->bevel);
-
+	const MenuInfo *mi = &menu_infos[menu_state];
+	if (mi->display) {
+		mi->display(gfx);
 		SDL_RenderPresent(gfx);
-		return;
+	} else {
+		SDL_SetRenderDrawColor(gfx, 128, 128, 128, SDL_ALPHA_OPAQUE);
+		SDL_RenderClear(gfx);
+
+		FontCache_draw(&fonts, gfx, kMsg_setup, 68, 40);
+		SDL_RenderPresent(gfx);
 	}
-
-	SDL_SetRenderDrawColor(gfx, 128, 128, 128, SDL_ALPHA_OPAQUE);
-	SDL_RenderClear(gfx);
-
-	FontCache_draw(&fonts, gfx, kMsg_setup, 68, 40);
-	SDL_RenderPresent(gfx);
 }
 
 static void toggle_fullscreen(SDL_MyContext *ctx)

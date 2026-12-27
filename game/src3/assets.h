@@ -12,8 +12,15 @@
 enum asset_type {
 	kAT_unknown,
 	kAT_background,
-	//kAT_image, // TODO add
+	kAT_image,
 };
+
+// TODO support multiple images
+typedef struct resource_image {
+	SDL_Surface *surf;
+	SDL_Texture *tex;
+	int offx, offy;
+} ResourceImage;
 
 typedef struct resource_background {
 	// TODO support other resolutions
@@ -26,7 +33,7 @@ typedef struct resource {
 	unsigned type;
 	union resource_data {
 		ResourceBackground bkg;
-		// TODO add slp image(s)
+		ResourceImage img;
 	} data;
 } Resource;
 

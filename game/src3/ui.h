@@ -52,6 +52,7 @@ typedef struct menu_info {
 	int width, height;
 	unsigned options;
 	int (*event_process)(SDL_Event*);
+	void (*display)(SDL_Renderer*);
 } MenuInfo;
 
 typedef struct ui_text {

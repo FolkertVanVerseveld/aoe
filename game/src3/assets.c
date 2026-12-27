@@ -19,6 +19,10 @@ extern bool push_error(const char*, const char*);
 void Assets_init(void *data, size_t file_size, unsigned pal_id)
 {
 	drs_interface = DRS_open(data, file_size);
+	if (!drs_interface) {
+		push_error("Game assets corrupt", "Cannot load interface assets");
+		return;
+	}
 
 	LegacyRes res = LEGACY_RES_INIT;
 	if (DRS_load(drs_interface, &res, kRT_palette, pal_id))
@@ -38,8 +42,12 @@ static void resource_free(Resource *r)
 {
 	switch (r->type) {
 	case kAT_background:
-		if (r->data.bkg.image)
-			SDL_DestroySurface(r->data.bkg.image);
+		if (r->data.bkg.tex  ) SDL_DestroyTexture(r->data.bkg.tex);
+		if (r->data.bkg.image) SDL_DestroySurface(r->data.bkg.image);
+		break;
+	case kAT_image:
+		if (r->data.img.tex ) SDL_DestroyTexture(r->data.img.tex);
+		if (r->data.img.surf) SDL_DestroySurface(r->data.img.surf);
 		break;
 	}
 
@@ -106,6 +114,25 @@ static void resource_set(Resource *res, unsigned type, ...)
 	va_end(ap);
 }
 
+static bool load_background(unsigned id)
+{
+	SDL_Color bevel[kBC_max_bevel];
+	SDL_Surface *surf;
+	LegacyRes res = LEGACY_RES_INIT;
+
+	if (!DRS_load(drs_interface, &res, kRT_background, id))
+		return false;
+
+	if (!(surf = LegacyRes_release_background(&res, bevel))) {
+		LegacyRes_free(&res);
+		return false;
+	}
+
+	resource_set(&res_background, kAT_background, surf, bevel);
+
+	return true;
+}
+
 // TODO cache resources from other loaded menus or provide option to free those assets on low-memory devices
 bool Assets_load(unsigned menu)
 {
@@ -119,16 +146,8 @@ bool Assets_load(unsigned menu)
 
 	switch (menu) {
 	case kMenu_main_menu:
-		if (!DRS_load(drs_interface, &res, kRT_background, kDrs_bkg_main_menu))
+		if (!load_background(kDrs_bkg_main_menu))
 			goto fail;
-
-		// TODO extract
-		SDL_Color bevel[kBC_max_bevel];
-		SDL_Surface *surf = LegacyRes_release_background(&res, bevel);
-		if (!surf)
-			goto fail;
-
-		resource_set(&res_background, kAT_background, surf, bevel);
 
 		enum FontId title_font = fonts.fonts[kFT_ui_medium] ? kFT_ui_medium : kFT_ui_small;
 		SDL_Color white = { 255, 255, 255, SDL_ALPHA_OPAQUE };
@@ -139,6 +158,10 @@ bool Assets_load(unsigned menu)
 		if (!DRS_load(drs_interface, &res, kRT_slp, kDrs_ui_hud))
 			goto fail;
 
+		SDL_Surface *surf = LegacyRes_release_slp(&res, default_palette);
+		if (surf)
+			// TODO use
+			SDL_DestroySurface(surf);
 		break;
 	}
 
