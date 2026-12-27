@@ -15,7 +15,8 @@ enum asset_type {
 	kAT_image,
 };
 
-// TODO support multiple images
+enum hud_section { kHud_top, kHud_bottom, kHud_count };
+
 typedef struct resource_image {
 	SDL_Surface *surf;
 	SDL_Texture *tex;
@@ -44,6 +45,7 @@ void Assets_free(void);
 /** Read all resources needed to go to menustate */
 bool Assets_load(unsigned menu);
 
+const ResourceImage *Hud_get(SDL_Renderer *r, unsigned section);
 ResourceBackground *Background_get(SDL_Renderer *r, unsigned menu);
 
 #endif

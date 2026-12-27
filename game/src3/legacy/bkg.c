@@ -100,7 +100,7 @@ bool load_bkg(const DRS *drs, LegacyRes *res)
 	good &= DRS_load(drs, &palette, kRT_palette, pal_id);
 
 	if (good) {
-		const SDL_Palette *pal = palette.data.pal;
+		SDL_Palette *pal = palette.data.pal;
 
 		// TODO extract for loop to function
 		for (unsigned i = 0; i < kBC_max_bevel; ++i) {
@@ -117,6 +117,7 @@ bool load_bkg(const DRS *drs, LegacyRes *res)
 		if (good) {
 			bkg->mv[0] = image.mv;
 			bkg->surf[0] = LegacyRes_release_slp(&image, pal);
+			good = bkg->surf[0] != NULL;
 		}
 	}
 
@@ -126,12 +127,12 @@ bool load_bkg(const DRS *drs, LegacyRes *res)
 	LegacyRes_free(&palette);
 
 	if (!good)
-		LegacyRes_invalidate(res);
+		goto fail_bkg;
 
 	return good;
 
 fail_bkg:
-	LegacyBackground_free(res);
+	LegacyBackground_free(bkg);
 	res->data.background = NULL;
 fail_res:
 	LegacyRes_invalidate(res);

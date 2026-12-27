@@ -65,7 +65,7 @@ void LegacyRes_free(LegacyRes*);
 SDL_Palette *LegacyRes_release_palette(LegacyRes*);
 
 /** Grabs image and ensures you can free res when this returns, may be NULL on failure. */
-SDL_Surface *LegacyRes_release_slp(LegacyRes*, const SDL_Palette*);
+SDL_Surface *LegacyRes_release_slp(LegacyRes*, SDL_Palette*);
 
 // TODO change return type
 SDL_Surface *LegacyRes_release_background(LegacyRes*, SDL_Color bevel[kBC_max_bevel]);
@@ -74,6 +74,7 @@ SDL_Surface *LegacyRes_release_background(LegacyRes*, SDL_Color bevel[kBC_max_be
 //      (verify that should not be needed for legacy code)
 // XXX /DRS*/Legacy*/ ?
 /** Try fetch resource, \a res is always initialised. */
+bool DRS_load_slp_frame(const DRS *drs, LegacyRes *res, unsigned id, unsigned index);
 bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id);
 
 //const SDL_Palette *Legacy_set_palette(Legacy *l, LegacyRes *res);

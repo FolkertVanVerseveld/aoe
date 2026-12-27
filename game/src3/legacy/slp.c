@@ -1,6 +1,6 @@
 #include "../legacy.h"
 
-#include <stdlib.h>
+#include <string.h>
 
 #include <SDL3/SDL_endian.h>
 #include <SDL3/SDL_surface.h>
@@ -54,154 +54,104 @@ static SlpFrameRowEdge letoh_row_edge(const SlpFrameRowEdge *from)
 
 static const int16_t invalid_edge = INT16_MIN;
 
-static void fill_surface_with_random_pixels(SDL_Surface *surf)
+// Interface SLPs use solid runs and transparent skips.
+static bool decode_row(Uint8 *row, int width, MemView commands)
 {
-	for (int y = 0; y < surf->h; ++y) {
-		Uint8 *row = (Uint8*)surf->pixels + y * surf->pitch;
+	const Uint8 *src = commands.data;
+	size_t pos = 0;
+	int x = 0;
 
-		for (int x = 0; x < surf->w; ++x)
-			// TODO stub
-			row[x] = SDL_rand(256);
-	}
-}
+	while (pos < commands.size) {
+		unsigned op = src[pos++];
+		int count;
 
-enum cmd_opcode {
-	kOP_blockfill = 0x07,
-	kOP_eol = 0x0f,
-};
+		if (op == 0x0f)
+			return x == width;
 
-static bool parse_frame_rows(SDL_Surface *surf, const SlpFrameRowEdge *edges, MemView *mv_cmd)
-{
-	bool rectangular = true;
-	size_t cmdpos = 0;
-
-	for (int y = 0; y < surf->h; ++y) {
-		Uint8 *row = (Uint8*)surf->pixels + y * surf->pitch;
-		SlpFrameRowEdge edge;
-		const SlpFrameRowEdge *from = &edges[y];
-
-		edge.left_space = SDL_Swap16LE(from->left_space);
-		edge.right_space = SDL_Swap16LE(from->right_space);
-
-		if (edge.left_space == invalid_edge || edge.right_space == invalid_edge) {
-			// TODO register mask
-			rectangular = false;
-			continue;
-		}
-
-		int line_size = surf->w - edge.left_space - edge.right_space;
-		if (line_size < surf->w)
-			rectangular = false;
-
-#if 0
-		// fill row with garbage so any funny bytes will be visible immediately
-		for (int x = edge.left_space, w = x + line_size; x < w; ++x)
-			row[x] = SDL_rand(256);
-#endif
-
-		for (int i = edge.left_space, x = i, w = x + line_size; i <= w; ++i, ++cmdpos) {
-			uint8_t val, *cmd = MemView_offset(mv_cmd, cmdpos, 1);
-			if (!cmd)
-				break;
-
-			unsigned bc = cmd[0], nibble = bc >> 4, cmdlen = nibble ? 2 : 3, count;
-
-			switch (bc & 0xf) {
-			case kOP_blockfill:
-				if (cmdlen > mv_cmd->size - cmdpos) {
-					fprintf(stderr, "%s: bad block fill %X at %d,%d\n", __func__, bc, x, y);
-					goto next_line;
-				}
-
-				count = nibble ? nibble : cmd[1];
-				val = cmd[cmdlen - 1];
-
-				memset(row + x, val, count);
-				x += count;
-
-				cmdpos += cmdlen - 1;
-				break;
-			case kOP_eol:
-next_line:
-				i = w;
-				continue;
-			default:
-				fprintf(stderr, "%s: unsupported bc %X at %d,%d\n", __func__, bc, x, y);
-				goto next_line;
-			}
-		}
-	}
-
-fail_eof:
-	return rectangular;
-}
-
-bool load_slp(LegacyRes *res)
-{
-	MemView mv = res->mv;
-	SlpHdr hdr;
-	{
-		SlpHdr *from = MemView_offset(&mv, 0, sizeof *from);
-		if (!from)
+		bool fill = (op & 15) == 7;
+		bool long_skip = (op & 15) == 3;
+		if (fill)
+			count = op >> 4;
+		else if ((op & 3) == 1)
+			count = op >> 2;
+		else if (long_skip)
+			count = (op & 0xf0) << 4;
+		else
 			return false;
 
-		memcpy(hdr.version, from->version, 4);
-		hdr.frame_count = SDL_Swap32LE(from->frame_count);
-		memcpy(hdr.comment, from->comment, 24);
-
-		mv = MemView_right(&mv, sizeof(hdr));
-	}
-	// parse frames
-	{
-		if (hdr.frame_count <= 0)
-			return true; // DONE
-
-		SlpFrame *from = MemView_offset(&mv, 0, hdr.frame_count * sizeof *from);
-		SlpFrame *frames = malloc(hdr.frame_count * sizeof * frames);
-
-		if (!from || !frames)
-			return false; // unexpected EOF or out of memory
-
-		for (int32_t i = 0; i < hdr.frame_count; ++i)
-			frames[i] = letoh_SlpFrame(&from[i]);
-
-		// second pass
-		for (int32_t i = 0; i < hdr.frame_count; ++i) {
-			SlpFrame *f = &frames[i];
-			SDL_Surface *surf;
-			if (f->width <= 0 || f->height <= 0 ||
-				!(surf = SDL_CreateSurface(f->width, f->height, SDL_PIXELFORMAT_INDEX8)))
-			{
-				continue;
-			}
-
-			if (!SDL_LockSurface(surf))
-				goto surf_end;
-
-			fill_surface_with_random_pixels(surf);
-
-			//MemView f_mv = MemView_right(&res->mv, f->outline_table_offset);
-			SlpFrameRowEdge *edges = MemView_offset(&res->mv, f->outline_table_offset, surf->h * sizeof *edges);
-			MemView cmd = MemView_right(&res->mv, f->cmd_table_offset + f->height * sizeof *edges);
-
-			if (!edges || !cmd.size)
-				goto surf_end;
-
-			bool rectangular = parse_frame_rows(surf, edges, &cmd);
-
-			SDL_UnlockSurface(surf);
-
-			// TODO parse other images
-			hdr.frame_count = 1;
-			res->data.slp = surf;
-			break;
-surf_end:
-			SDL_DestroySurface(surf);
+		if (!count || long_skip) {
+			if (pos == commands.size)
+				return false;
+			count += src[pos++];
 		}
-
-		free(frames);
+		if (count > width - x)
+			return false;
+		if (fill) {
+			if (pos == commands.size)
+				return false;
+			memset(row + x, src[pos++], count);
+		}
+		x += count;
 	}
+	return false;
+}
 
-	// TODO stub
+static bool decode_frame(SDL_Surface *surf, const MemView *mv, const SlpFrame *frame)
+{
+	size_t bytes = (size_t)surf->h * sizeof(uint32_t);
+	const SlpFrameRowEdge *edges = MemView_offset(mv, frame->outline_table_offset, bytes);
+	const Uint8 *offsets = MemView_offset(mv, frame->cmd_table_offset, bytes);
+	if (!edges || !offsets)
+		return false;
+
+	for (int y = 0; y < surf->h; ++y) {
+		Uint8 *row = (Uint8*)surf->pixels + (size_t)y * surf->pitch;
+		memset(row, 0, surf->w);
+
+		SlpFrameRowEdge edge = letoh_row_edge(&edges[y]);
+		if (edge.left_space == invalid_edge || edge.right_space == invalid_edge)
+			continue;
+
+		int width = surf->w - edge.left_space - edge.right_space;
+		if (edge.left_space < 0 || edge.right_space < 0 || width < 0)
+			return false;
+
+		// Row offsets can start on a two-byte boundary.
+		uint32_t offset;
+		memcpy(&offset, offsets + y * sizeof offset, sizeof offset);
+		MemView commands = MemView_right(mv, SDL_Swap32LE(offset));
+		if (!decode_row(row + edge.left_space, width, commands))
+			return false;
+	}
 	return true;
+}
+
+bool load_slp(LegacyRes *res, unsigned index)
+{
+	const MemView *mv = &res->mv;
+	const SlpHdr *hdr = MemView_offset(mv, 0, sizeof *hdr);
+	if (!hdr || index >= SDL_Swap32LE(hdr->frame_count))
+		return false;
+
+	const SlpFrame *from = MemView_offset(mv, sizeof *hdr + index * sizeof *from, sizeof *from);
+	if (!from)
+		return false;
+
+	SlpFrame frame = letoh_SlpFrame(from);
+	SDL_Surface *surf = SDL_CreateSurface(frame.width, frame.height, SDL_PIXELFORMAT_INDEX8);
+	if (!surf)
+		return false;
+
+	if (!SDL_LockSurface(surf))
+		goto fail;
+	bool ok = decode_frame(surf, mv, &frame);
+	SDL_UnlockSurface(surf);
+	if (!ok)
+		goto fail;
+
+	res->data.slp = surf;
+	return true;
+fail:
+	SDL_DestroySurface(surf);
+	return false;
 }

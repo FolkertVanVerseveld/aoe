@@ -192,7 +192,7 @@ SDL_Palette *LegacyRes_release_palette(LegacyRes *res)
 	return pal;
 }
 
-SDL_Surface *LegacyRes_release_slp(LegacyRes *res, const SDL_Palette *pal)
+SDL_Surface *LegacyRes_release_slp(LegacyRes *res, SDL_Palette *pal)
 {
 	if (res->type != kRT_slp)
 		return NULL;
@@ -274,12 +274,14 @@ fail:
 }
 
 extern bool load_bkg(const DRS *drs, LegacyRes *res);
-extern bool load_slp(LegacyRes *res);
+extern bool load_slp(LegacyRes *res, unsigned index);
 
-bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id)
+static bool find_resource(const DRS *drs, LegacyRes *res, unsigned type, unsigned id)
 {
 	struct drs_item needle = { .id = id }, *item;
-	LegacyRes_init(res);
+	*res = (LegacyRes)LEGACY_RES_INIT;
+	if (!drs)
+		return false;
 
 	item = binary_search(&needle, drs->items.data, drs->items.count, sizeof(struct drs_item), cmp_drs_item);
 	if (!item)
@@ -289,12 +291,23 @@ bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id)
 	res->id = id;
 	res->mv = MemView_sv(&drs->mv, item->offset, item->size);
 
+	return res->mv.size != 0;
+}
+
+bool DRS_load_slp_frame(const DRS *drs, LegacyRes *res, unsigned id, unsigned index)
+{
+	return find_resource(drs, res, kRT_slp, id) && load_slp(res, index);
+}
+
+bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id)
+{
+	if (!find_resource(drs, res, type, id))
+		return false;
+
 	switch (type) {
 	case kRT_background: return load_bkg(drs, res);
-	case kRT_palette   : return load_pal(res);
-	case kRT_slp       : return load_slp(res); // XXX add void* arg for palette??
-	default: res->type = kRT_unknown; return false; // unknown type
+	case kRT_palette: return load_pal(res);
+	case kRT_slp: return load_slp(res, 0);
+	default: return false;
 	}
-
-	return true;
 }

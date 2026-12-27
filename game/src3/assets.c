@@ -10,6 +10,7 @@
 
 DRS *drs_interface;
 Resource res_background = { 0 };
+static Resource hud[kHud_count];
 SDL_Palette *default_palette;
 
 // TODO load other DRS files as well
@@ -59,10 +60,14 @@ void Assets_free(void)
 	if (default_palette)
 		SDL_DestroyPalette(default_palette);
 
+	default_palette = NULL;
 	resource_free(&res_background);
+	for (unsigned i = 0; i < kHud_count; ++i)
+		resource_free(&hud[i]);
 
 	if (drs_interface)
 		DRS_free(drs_interface);
+	drs_interface = NULL;
 }
 
 ResourceBackground *Background_get(SDL_Renderer *r, unsigned menu)
@@ -86,32 +91,67 @@ ResourceBackground *Background_get(SDL_Renderer *r, unsigned menu)
 	return &res->data.bkg;
 }
 
+const ResourceImage *Hud_get(SDL_Renderer *r, unsigned section)
+{
+	if (section >= kHud_count || hud[section].type != kAT_image)
+		return NULL;
+
+	ResourceImage *img = &hud[section].data.img;
+	if (!img->tex)
+		img->tex = SDL_CreateTextureFromSurface(r, img->surf);
+	return img->tex ? img : NULL;
+}
+
 static void resource_set(Resource *res, unsigned type, ...)
 {
-	resource_invalidate(res);
+	if (type != kAT_background && type != kAT_image)
+		return;
 
 	va_list ap;
 	va_start(ap, type);
+	SDL_Surface *surf = va_arg(ap, SDL_Surface*);
+	if (!surf)
+		goto done;
 
-	switch (type) {
-		case kAT_background: {
-			SDL_Surface *surf = va_arg(ap, SDL_Surface*);
-			if (!surf)
-				break;
+	resource_free(res);
+	res->type = type;
+	if (type == kAT_background) {
+		SDL_Color *colors = va_arg(ap, SDL_Color*);
+		res->data.bkg = (ResourceBackground){ .image = surf };
+		memcpy(res->data.bkg.bevel, colors, sizeof res->data.bkg.bevel);
+	} else {
+		res->data.img = (ResourceImage){ .surf = surf };
+		res->data.img.offx = va_arg(ap, int);
+		res->data.img.offy = va_arg(ap, int);
+	}
+done:
+	va_end(ap);
+}
 
-			resource_free(res);
+static bool load_hud(unsigned id)
+{
+	LegacyRes res = LEGACY_RES_INIT;
+	SDL_Surface *frames[kHud_count] = { NULL };
 
-			SDL_Color *colors = va_arg(ap, SDL_Color*);
-			memcpy(res->data.bkg.bevel, colors, kBC_max_bevel * sizeof *colors);
-
-			res->data.bkg.image = surf;
-			res->data.bkg.tex = NULL;
-			res->type = type;
-			break;
-		}
+	for (unsigned i = 0; i < kHud_count; ++i) {
+		if (!DRS_load_slp_frame(drs_interface, &res, id, i))
+			goto fail;
+		frames[i] = LegacyRes_release_slp(&res, default_palette);
+		if (!frames[i])
+			goto fail;
 	}
 
-	va_end(ap);
+	// The lower panel is positioned relative to the bottom edge.
+	resource_set(&hud[kHud_top], kAT_image, frames[kHud_top], 0, 0);
+	resource_set(&hud[kHud_bottom], kAT_image, frames[kHud_bottom], 0, -frames[kHud_bottom]->h);
+	return true;
+
+fail:
+	LegacyRes_free(&res);
+	for (unsigned i = 0; i < kHud_count; ++i)
+		if (frames[i])
+			SDL_DestroySurface(frames[i]);
+	return false;
 }
 
 static bool load_background(unsigned id)
@@ -136,8 +176,8 @@ static bool load_background(unsigned id)
 // TODO cache resources from other loaded menus or provide option to free those assets on low-memory devices
 bool Assets_load(unsigned menu)
 {
-	LegacyRes res = LEGACY_RES_INIT;
-	bool found = false;
+	if (!drs_interface)
+		return false;
 
 	if (menu_is_game(menu) && !default_palette) {
 		push_error("Game assets corrupt", "Cannot load main color palette");
@@ -147,26 +187,16 @@ bool Assets_load(unsigned menu)
 	switch (menu) {
 	case kMenu_main_menu:
 		if (!load_background(kDrs_bkg_main_menu))
-			goto fail;
+			return false;
 
 		enum FontId title_font = fonts.fonts[kFT_ui_medium] ? kFT_ui_medium : kFT_ui_small;
 		SDL_Color white = { 255, 255, 255, SDL_ALPHA_OPAQUE };
 		FontCache_set(&fonts, sdl_ctx.gfx, kMsg_quit, title_font, lc_str("Quit"), white, 0, NULL);
 
-		break;
+		return true;
 	case kMenu_game:
-		if (!DRS_load(drs_interface, &res, kRT_slp, kDrs_ui_hud))
-			goto fail;
-
-		SDL_Surface *surf = LegacyRes_release_slp(&res, default_palette);
-		if (surf)
-			// TODO use
-			SDL_DestroySurface(surf);
-		break;
+		return load_hud(kDrs_ui_hud);
+	default:
+		return false;
 	}
-
-	found = true;
-fail:
-	LegacyRes_free(&res);
-	return found;
 }

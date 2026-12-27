@@ -82,7 +82,16 @@ static void display_game(SDL_Renderer *gfx)
 	SDL_SetRenderDrawColor(gfx, 0, 0, 0, SDL_ALPHA_OPAQUE);
 	SDL_RenderClear(gfx);
 
-	// TODO draw HUD
+	for (unsigned i = 0; i < kHud_count; ++i) {
+		const ResourceImage *img = Hud_get(gfx, i);
+		if (!img)
+			continue;
+
+		SDL_FRect dst = { img->offx, img->offy, img->surf->w, img->surf->h };
+		if (i == kHud_bottom)
+			dst.y += menu_infos[kMenu_game].height;
+		SDL_RenderTexture(gfx, img->tex, NULL, &dst);
+	}
 }
 
 static void display_main_menu(SDL_Renderer *gfx)
@@ -392,7 +401,6 @@ extern Legacy *legacy;
 
 static void globals_cleanup(void)
 {
-	Assets_free();
 	Legacy_free(legacy);
 }
 
@@ -521,6 +529,7 @@ fail_probe:
 	FontCache_free(&fonts);
 	TTF_Quit();
 fail:
+	Assets_free();
 	SDL_DestroyMyContext(&sdl_ctx);
 fail_ctx:
 	SDL_Quit();
