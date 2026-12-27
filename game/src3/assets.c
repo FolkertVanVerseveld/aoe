@@ -7,13 +7,63 @@
 #include <stdbool.h>
 #include <string.h>
 #include <stdarg.h>
+#include <SDL3/SDL_audio.h>
+#include <SDL3/SDL_init.h>
+#include <SDL3/SDL_log.h>
+#include <SDL3/SDL_timer.h>
 
 DRS *drs_interface;
 Resource res_background = { 0 };
 static Resource hud[kHud_count];
 SDL_Palette *default_palette;
 
-// TODO load other DRS files as well
+static SDL_AudioStream *click_stream;
+static Uint8 *click_samples;
+static Uint32 click_size;
+static Uint64 click_started;
+
+static void load_ui_click(void)
+{
+	LegacyRes res = LEGACY_RES_INIT;
+	SDL_AudioSpec spec;
+
+	if (click_stream || !SDL_WasInit(SDL_INIT_AUDIO))
+		return;
+
+	if (!DRS_load(drs_interface, &res, kRT_wav, kDrs_ui_click)) {
+		SDL_Log("Missing UI click sound");
+		return;
+	}
+
+	SDL_IOStream *wav = SDL_IOFromConstMem(res.mv.data, res.mv.size);
+	if (!wav || !SDL_LoadWAV_IO(wav, true, &spec, &click_samples, &click_size)) {
+		SDL_Log("Cannot decode UI click: %s", SDL_GetError());
+		return;
+	}
+
+	click_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+	if (!click_stream || !SDL_ResumeAudioStreamDevice(click_stream)) {
+		SDL_Log("Cannot start UI audio: %s", SDL_GetError());
+		if (click_stream)
+			SDL_DestroyAudioStream(click_stream);
+		click_stream = NULL;
+		SDL_free(click_samples);
+		click_samples = NULL;
+	}
+}
+
+void Assets_play_ui_click(void)
+{
+	if (!click_stream)
+		return;
+
+	SDL_ClearAudioStream(click_stream);
+	if (!SDL_PutAudioStreamData(click_stream, click_samples, click_size) ||
+	    !SDL_FlushAudioStream(click_stream))
+		SDL_Log("Cannot play UI click: %s", SDL_GetError());
+	else
+		click_started = SDL_GetTicks();
+}
 
 extern bool push_error(const char*, const char*);
 
@@ -57,6 +107,17 @@ static void resource_free(Resource *r)
 
 void Assets_free(void)
 {
+	if (click_stream) {
+		// Let the initial click sound before Quit closes the audio device.
+		Uint64 elapsed = SDL_GetTicks() - click_started;
+		if (click_started && elapsed < 150)
+			SDL_Delay((Uint32)(150 - elapsed));
+		SDL_DestroyAudioStream(click_stream);
+	}
+	click_stream = NULL;
+	SDL_free(click_samples);
+	click_samples = NULL;
+
 	if (default_palette)
 		SDL_DestroyPalette(default_palette);
 
@@ -189,6 +250,7 @@ bool Assets_load(unsigned menu)
 		if (!load_background(kDrs_bkg_main_menu))
 			return false;
 
+		load_ui_click();
 		enum FontId title_font = fonts.fonts[kFT_ui_medium] ? kFT_ui_medium : kFT_ui_small;
 		SDL_Color white = { 255, 255, 255, SDL_ALPHA_OPAQUE };
 		FontCache_set(&fonts, sdl_ctx.gfx, kMsg_quit, title_font, lc_str("Quit"), white, 0, NULL);

@@ -10,6 +10,8 @@
 
 #include <commdlg.h>
 
+#include "../../assets.h"
+
 typedef struct mapped_file {
 	HANDLE file;
 	HANDLE mapping;

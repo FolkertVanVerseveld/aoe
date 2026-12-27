@@ -62,14 +62,14 @@ static bool decode_row(Uint8 *row, int width, MemView commands)
 	int x = 0;
 
 	while (pos < commands.size) {
-		unsigned op = src[pos++];
+		unsigned op = src[pos++], nibble = op & 0xf;
 		int count;
 
 		if (op == 0x0f)
 			return x == width;
 
-		bool fill = (op & 15) == 7;
-		bool long_skip = (op & 15) == 3;
+		bool fill = nibble == 7;
+		bool long_skip = nibble == 3;
 		if (fill)
 			count = op >> 4;
 		else if ((op & 3) == 1)

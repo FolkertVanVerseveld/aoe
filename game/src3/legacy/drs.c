@@ -308,6 +308,7 @@ bool DRS_load(const DRS *drs, LegacyRes *res, unsigned type, unsigned id)
 	case kRT_background: return load_bkg(drs, res);
 	case kRT_palette: return load_pal(res);
 	case kRT_slp: return load_slp(res, 0);
+	case kRT_wav: return true;
 	default: return false;
 	}
 }

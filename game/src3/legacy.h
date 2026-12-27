@@ -30,6 +30,7 @@ enum resource_type {
 	kRT_background,
 	kRT_palette,
 	kRT_slp,
+	kRT_wav, // borrowed bytes in mv
 };
 
 typedef struct legacy_background {

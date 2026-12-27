@@ -41,6 +41,7 @@ typedef struct resource {
 // TODO multiple files or just provide path to install dir
 void Assets_init(void *data, size_t size, unsigned pal_id);
 void Assets_free(void);
+void Assets_play_ui_click(void);
 
 /** Read all resources needed to go to menustate */
 bool Assets_load(unsigned menu);

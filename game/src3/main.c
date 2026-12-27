@@ -126,14 +126,12 @@ static void display(SDL_Renderer *gfx)
 	const MenuInfo *mi = &menu_infos[menu_state];
 	if (mi->display) {
 		mi->display(gfx);
-		SDL_RenderPresent(gfx);
 	} else {
 		SDL_SetRenderDrawColor(gfx, 128, 128, 128, SDL_ALPHA_OPAQUE);
 		SDL_RenderClear(gfx);
-
 		FontCache_draw(&fonts, gfx, kMsg_setup, 68, 40);
-		SDL_RenderPresent(gfx);
 	}
+	SDL_RenderPresent(gfx);
 }
 
 static void toggle_fullscreen(SDL_MyContext *ctx)
@@ -239,6 +237,7 @@ static int main_menu_event_process(SDL_Event *event)
 		if (!hit || event->type == SDL_EVENT_MOUSE_BUTTON_DOWN)
 			return 1;
 
+		Assets_play_ui_click();
 		switch (selected_message(&ui_group)) {
 		case kMsg_singleplayer:
 			if (!Assets_load(kMenu_game))
@@ -487,6 +486,9 @@ int main(int argc, char **argv)
 		globals_cleanup();
 		return 1;
 	}
+
+	if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
+		SDL_Log("UI audio unavailable: %s", SDL_GetError());
 
 	int ret = 1;
 	parse_debug_argv(argc, argv);
