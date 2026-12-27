@@ -4,6 +4,10 @@
 #include "../../ui.h"
 
 #include "../../os.h"
+#include "../../ini.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
 #include <Windows.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -205,12 +209,75 @@ fail_open:
 	SDL_free(path);
 }
 
+static bool open_font_config(IO_ini *ini)
+{
+	const char *base = SDL_GetBasePath();
+	char *path = NULL;
+	if (!base || SDL_asprintf(&path, "%sconfig.ini", base) < 0)
+		return false;
+
+	bool opened = io_ini_open(ini, path);
+	SDL_free(path);
+	return opened;
+}
+
+static float font_size(const char *value, float fallback)
+{
+	char *end;
+	float pt = strtof(value, &end);
+	return !*end && isfinite(pt) && pt > 0 ? pt : fallback;
+}
+
+#define WINDOWS_FONT_DIR "C:\\Windows\\Fonts"
+
+static bool open_font(FontCache *cache, enum FontId id, const char *dir,
+	const char *name, float pt, const char *fallback, float fallback_pt)
+{
+	char path[2 * IO_INI_LINE_SIZE];
+	if (name[0] != '\\' && name[0] != '/' && name[1] != ':') {
+		char last = dir[strlen(dir) - 1];
+		const char *sep = last == '\\' || last == '/' ? "" : "\\";
+		snprintf(path, sizeof(path), "%s%s%s", dir, sep, name);
+		name = path;
+	}
+	if (FontCache_open(cache, id, name, pt))
+		return true;
+	if (pt == fallback_pt && !strcmp(name, fallback))
+		return false;
+	return FontCache_open(cache, id, fallback, fallback_pt);
+}
+
+// TODO refactor ai slop
 bool probe_fonts(FontCache *cache)
 {
-	bool good = true;
-	
-	good &= FontCache_open(cache, kFT_ui_medium, "C:\\Windows\\Fonts\\COPRGTL.TTF", 18.0f);
-	good &= FontCache_open(cache, kFT_ui_small, "C:\\Windows\\Fonts\\SSERIFE.FON", 10.0f);
+	IO_ini ini;
+	char dir[sizeof(ini.line)] = WINDOWS_FONT_DIR;
+	char menu[sizeof(ini.line)] = "COPRGTL.TTF";
+	char small_font[sizeof(ini.line)] = "SSERIFE.FON";
+	float menu_pt = 18.0f, default_pt = 10.0f;
+
+	if (open_font_config(&ini)) {
+		while (io_ini_next(&ini)) {
+			if (!strcmp(ini.section, ".windows") && !strcmp(ini.key, "dir"))
+				SDL_strlcpy(dir, ini.value, sizeof(dir));
+			if (strcmp(ini.section, "fonts"))
+				continue;
+			if (!strcmp(ini.key, "menu_path"))
+				SDL_strlcpy(menu, ini.value, sizeof(menu));
+			else if (!strcmp(ini.key, "default_path"))
+				SDL_strlcpy(small_font, ini.value, sizeof(small_font));
+			else if (!strcmp(ini.key, "menu_pt"))
+				menu_pt = font_size(ini.value, menu_pt);
+			else if (!strcmp(ini.key, "default_pt"))
+				default_pt = font_size(ini.value, default_pt);
+		}
+		io_ini_close(&ini);
+	}
+
+	bool good = open_font(cache, kFT_ui_medium, dir, menu, menu_pt,
+		WINDOWS_FONT_DIR "\\COPRGTL.TTF", 18.0f);
+	good &= open_font(cache, kFT_ui_small, dir, small_font, default_pt,
+		WINDOWS_FONT_DIR "\\SSERIFE.FON", 10.0f);
 
 	return good;
 }

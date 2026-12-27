@@ -22,6 +22,7 @@ static Uint8 *click_samples;
 static Uint32 click_size;
 static Uint64 click_started;
 
+// TODO refactor ai slop
 static void load_ui_click(void)
 {
 	LegacyRes res = LEGACY_RES_INIT;

@@ -506,7 +506,7 @@ int main(int argc, char **argv)
 	if (!probe_fonts(&fonts) && !WaitForUserToChooseFont())
 		goto fail_probe;
 
-	SDL_Color white = { 255, 255, 255, 255 };
+	SDL_Color white = { 255, 255, 255, SDL_ALPHA_OPAQUE };
 	enum FontId title_font = fonts.fonts[kFT_ui_medium] ? kFT_ui_medium : kFT_ui_small;
 	if (!FontCache_set(&fonts, sdl_ctx.gfx, kMsg_setup, kFT_ui_small, lc_str("Starting setup"), COL_BLACK, SETUP_WIDTH - 68, NULL))
 	{
