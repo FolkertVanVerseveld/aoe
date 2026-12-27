@@ -1,23 +1,51 @@
 #include "ini.h"
 
 #include <ctype.h>
-#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "str.h"
 
-bool io_ini_open(IO_ini *ini, const char *path)
+#define IO_INI_LINE_SIZE 1024
+
+typedef struct io_ini {
+	FILE *file;
+	char section[128];
+	char line[IO_INI_LINE_SIZE];
+	char *key, *value;
+	Ini_keyval kv;
+} IO_ini;
+
+IO_ini *io_ini_open(const char *path)
 {
+	FILE *f;
+	IO_ini *ini;
+
+	if (!(f = fopen(path, "r")))
+		return NULL;
+
+	if (!(ini = malloc(sizeof *ini))) {
+		fclose(f);
+		return NULL;
+	}
+
 	ini->section[0] = '\0';
-	ini->file = fopen(path, "r");
-	return ini->file != NULL;
+	ini->file = f;
+
+	return ini;
 }
 
 void io_ini_close(IO_ini *ini)
 {
+	if (!ini)
+		return;
+
 	if (ini->file)
 		fclose(ini->file);
 	ini->file = NULL;
+
+	free(ini);
 }
 
 static char *ltrim(char *s)
@@ -37,58 +65,33 @@ static char *trim(char *s)
 	return s;
 }
 
-enum ini_kvType {
-	kIT_unknown,
-	kIT_str,
-	kIT_int,
-	kIT_double,
-};
-
-typedef struct ini_kv {
-	Str key;
-	union ini_val {
-		Str str;
-		int64_t i64;
-		double  d;
-	} val;
-	unsigned val_type;
-} Ini_keyval;
-
-static bool ini_kv_set(Ini_keyval *kv, char *key, char *val)
+char *ini_scan_str(const Ini_keyval *kv)
 {
-	Str k = STR_INIT, v = STR_INIT;
-	unsigned type = kIT_unknown;
-
-	if (str_init_s(&k, key)) {
-		// determine value type
-		if (sscanf(val, "%lf", &kv->val.d) == 1) {
-			type = kIT_double;
-		} else if (sscanf(val, "%lld", &kv->val.i64) == 1) {
-			type = kIT_int;
-		} else if (str_init_s(&v, val)) {
-			type = kIT_str;
-			kv->val.str = v;
-		}
-	}
-
-	if (type == kIT_unknown) {
-		str_free(&v);
-		str_free(&k);
-		return false;
-	}
-
-	kv->key = k;
-	kv->val_type = type;
-	return true;
+	return kv->type == kv_str ? kv->val.str : NULL;
 }
 
-static inline void ini_kv_free(Ini_keyval *kv)
+double ini_scan_dbl(const Ini_keyval *kv, double def)
 {
-	str_free(&kv->val);
-	str_free(&kv->key);
+	return kv->type == kv_double ? kv->val.dbl : def;
 }
 
-bool io_ini_next(IO_ini *ini)
+static void ini_kv_set(Ini_keyval *kv, char *section, char *key, char *val)
+{
+	kv->section = section;
+	kv->key = key;
+
+	// determine value type
+	if (sscanf(val, "%lf", &kv->val.dbl) == 1) {
+		kv->type = kv_double;
+	} else if (sscanf(val, "%lld", &kv->val.i64) == 1) {
+		kv->type = kv_int;
+	} else {
+		kv->type = kv_str;
+		kv->val.str = val;
+	}
+}
+
+Ini_keyval *io_ini_next(IO_ini *ini)
 {
 	while (fgets(ini->line, sizeof(ini->line), ini->file)) {
 		if (!strchr(ini->line, '\n') && !feof(ini->file)) {
@@ -121,10 +124,9 @@ bool io_ini_next(IO_ini *ini)
 		ini->key = trim(line);
 		ini->value = trim(eq + 1);
 		if (*ini->key && *ini->value) {
-			Ini_keyval kv;
-			ini_kv_set(&kv, ini->key, ini->value);
-			return true;
+			ini_kv_set(&ini->kv, ini->section, ini->key, ini->value);
+			return &ini->kv;
 		}
 	}
-	return false;
+	return NULL;
 }

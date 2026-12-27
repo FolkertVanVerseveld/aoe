@@ -15,6 +15,7 @@
 #include <commdlg.h>
 
 #include "../../assets.h"
+#include "../../str.h"
 
 typedef struct mapped_file {
 	HANDLE file;
@@ -209,16 +210,16 @@ fail_open:
 	SDL_free(path);
 }
 
-static bool open_font_config(IO_ini *ini)
+static IO_ini *open_font_config(void)
 {
 	const char *base = SDL_GetBasePath();
 	char *path = NULL;
 	if (!base || SDL_asprintf(&path, "%sconfig.ini", base) < 0)
-		return false;
+		return NULL;
 
-	bool opened = io_ini_open(ini, path);
+	IO_ini *ini = io_ini_open(path);
 	SDL_free(path);
-	return opened;
+	return ini;
 }
 
 static float font_size(const char *value, float fallback)
@@ -233,7 +234,7 @@ static float font_size(const char *value, float fallback)
 static bool open_font(FontCache *cache, enum FontId id, const char *dir,
 	const char *name, float pt, const char *fallback, float fallback_pt)
 {
-	char path[2 * IO_INI_LINE_SIZE];
+	char path[2 * 1024];// IO_INI_LINE_SIZE];
 	if (name[0] != '\\' && name[0] != '/' && name[1] != ':') {
 		char last = dir[strlen(dir) - 1];
 		const char *sep = last == '\\' || last == '/' ? "" : "\\";
@@ -250,6 +251,7 @@ static bool open_font(FontCache *cache, enum FontId id, const char *dir,
 // TODO refactor ai slop
 bool probe_fonts(FontCache *cache)
 {
+#if 0
 	IO_ini ini;
 	char dir[sizeof(ini.line)] = WINDOWS_FONT_DIR;
 	char menu[sizeof(ini.line)] = "COPRGTL.TTF";
@@ -258,15 +260,7 @@ bool probe_fonts(FontCache *cache)
 
 	if (open_font_config(&ini)) {
 		while (io_ini_next(&ini)) {
-			if (!strcmp(ini.section, ".windows") && !strcmp(ini.key, "dir"))
-				SDL_strlcpy(dir, ini.value, sizeof(dir));
-			if (strcmp(ini.section, "fonts"))
-				continue;
-			if (!strcmp(ini.key, "menu_path"))
-				SDL_strlcpy(menu, ini.value, sizeof(menu));
-			else if (!strcmp(ini.key, "default_path"))
-				SDL_strlcpy(small_font, ini.value, sizeof(small_font));
-			else if (!strcmp(ini.key, "menu_pt"))
+			if (!strcmp(ini.key, "menu_pt"))
 				menu_pt = font_size(ini.value, menu_pt);
 			else if (!strcmp(ini.key, "default_pt"))
 				default_pt = font_size(ini.value, default_pt);
@@ -280,6 +274,57 @@ bool probe_fonts(FontCache *cache)
 		WINDOWS_FONT_DIR "\\SSERIFE.FON", 10.0f);
 
 	return good;
+#else
+	IO_ini *ini = open_font_config();
+	Str dir = STR_INIT;
+	Str menu = STR_INIT;
+	Str small_font = STR_INIT;
+	float menu_pt = 18.0f, default_pt = 10.0f;
+
+	if (ini) {
+		for (Ini_keyval *kv; (kv = io_ini_next(ini)) != NULL;) {
+			if (!strcmp(kv->section, ".windows") && !strcmp(kv->key, "dir")) {
+				char *v = ini_scan_str(kv);
+				if (v) str_init_s(&dir, v);
+			}
+
+			if (strcmp(kv->section, "fonts"))
+				continue; // skip
+
+			if (!strcmp(kv->key, "menu_path")) {
+				char *v = ini_scan_str(kv);
+				if (v) str_init_s(&menu, v);
+			} else if (!strcmp(kv->key, "default_path")) {
+				char *v = ini_scan_str(kv);
+				if (v) str_init_s(&small_font, v);
+			} else if (!strcmp(kv->key, "menu_pt")) {
+				menu_pt = ini_scan_dbl(kv, 18.0);
+			} else if (!strcmp(kv->key, "default_pt")) {
+				default_pt = ini_scan_dbl(kv, 10.0);
+			}
+
+			// unknown properties
+			switch (kv->type) {
+			case kv_str:
+				printf("[%s] %s = %s\n", kv->section, kv->key, kv->val.str);
+				break;
+			case kv_int:
+				printf("[%s] %s = %lld\n", kv->section, kv->key, kv->val.i64);
+				break;
+			case kv_double:
+				printf("[%s] %s = %lf\n", kv->section, kv->key, kv->val.dbl);
+				break;
+			}
+		}
+		io_ini_close(ini);
+	}
+
+	str_free(&small_font);
+	str_free(&menu);
+	str_free(&dir);
+
+	return false;
+#endif
 }
 
 bool os_choose_font(FontCache *cache)
